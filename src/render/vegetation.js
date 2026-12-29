@@ -1,12 +1,14 @@
 import { BIOME_PALETTES, Biome, WOODLAND_BIOMES } from "../config.js";
-import { clamp, hash, mix, perlin } from "../math.js";
+import { clamp, hash, perlin } from "../math.js";
 import { unproject } from "../world/grid.js";
 import { ROAD_SURFACES } from "../world/roads.js";
 import { path, polygon } from "./chunk-surface.js";
-import { paintFoliage } from "./foliage-sprites.js";
+import { evergreenFoliage, paintFoliage } from "./foliage-sprites.js";
 import { paintDetailedRock } from "./rocks.js";
 import { roadWidth } from "./roads.js";
 import { reedClump } from "./shore-detail.js";
+import { woodlandSample, woodlandStructure, standAge, forestFloorKind } from "./woodland.js";
+import { paintForestFloor } from "./forest-floor.js";
 
 const HEATH = new Set([Biome.HEATHER_MOOR, Biome.GORSE_HEATH, Biome.BLANKET_BOG]);
 const ROCK = new Set([Biome.CRAG, Biome.LIMESTONE_PAVEMENT, Biome.MOUNTAIN]);
@@ -35,9 +37,11 @@ export function treeSpecies(biome, elevation, banks, woodland, variation) {
   if (biome === Biome.UPLAND_BIRCH || high || HEATH.has(biome)) {
     return variation < .67 ? "birch" : variation < .94 ? "rowan" : "oak";
   }
-  if (biome === Biome.BEECH_WOODLAND) return variation < .66 ? "beech" : variation < .9 ? "oak" : "birch";
+  if (biome === Biome.BEECH_WOODLAND) return variation < .61 ? "beech" : variation < .78 ? "oak" : variation < .9 ? "ash" : variation < .96 ? "birch" : "holly";
   if (variation < .16 || (woodland < .43 && variation < .27)) return "birch";
-  if (variation > .93) return "rowan";
+  if (variation > .95) return "rowan";
+  if (variation > .89) return "holly";
+  if (variation > .73) return "ash";
   return "oak";
 }
 
@@ -97,7 +101,24 @@ function addScatter(context, x, y, biome, i, j, variation, banks, detail, moving
 }
 
 export function castShadow(context, plant, detail) {
-  const {x, y, size, shrub, species} = plant;
+  const {x, y, size, shrub, species, season} = plant;
+  const bare = (season === "winter" || season === "dormant") && !evergreenFoliage(species);
+  if (bare) {
+    // Leafless branches cast a narrow, broken shadow rather than a summer
+    // canopy-shaped oval on the snow.
+    context.strokeStyle = detail ? "#38413b55" : "#38413b45";
+    context.lineWidth = Math.max(.35,size*.038);
+    path(context, [[x,y],[x+size*.36,y+size*.07],[x+size*.67,y+size*.16]]);
+    context.stroke();
+    if (detail && !shrub) {
+      context.lineWidth = Math.max(.28,size*.022);
+      path(context,[[x+size*.26,y+size*.045],[x+size*.48,y-size*.035]]);
+      context.stroke();
+      path(context,[[x+size*.42,y+size*.09],[x+size*.62,y+size*.01]]);
+      context.stroke();
+    }
+    return;
+  }
   const span = shrub ? .31 : species === "birch" || species === "pine" ? .63 : .48;
   context.beginPath();
   context.ellipse(x + size * (shrub ? .13 : .38), y + size * .095, size * span, size * (shrub ? .15 : .19), .23, 0, Math.PI * 2);
@@ -129,17 +150,14 @@ export function treeSize(species, r, woodland) {
   if (woodland < .36 && r < .92) size *= .86;
   if (species === "birch" || species === "pine") size *= 1.06;
   if (species === "rowan") size *= .85;
+  if (species === "ash") size *= 1.08;
+  if (species === "holly") size *= .66;
   return size;
 }
 
 export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
   const stepX = 10, stepY = 7.5;
-  const cover = (u, v) => WOODLAND_BIOMES.has(terrain.biomeAt(u, v)) ? 1 : 0;
-  function density(u, v) {
-    const col = Math.floor(u), row = Math.floor(v), a = u - col, b = v - row;
-    return mix(mix(cover(col, row), cover(col + 1, row), a),
-      mix(cover(col, row + 1), cover(col + 1, row + 1), a), b);
-  }
+  const habitat = {}, stand = {};
   return (context, [left, top, right, bottom], tier, moving, season, inField, deferFoliage, clearWoody, showRoads = true) => {
     const plants = [], detail = tier === 2, coast = {};
     // Margins widened so the larger veteran crowns are not clipped at chunk edges.
@@ -158,35 +176,38 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
         const biome = terrain.biomeAt(Math.floor(u), Math.floor(v));
         const marker = hash(i, j, 40), banks = waterways.distance(x, y);
         if (banks < 3) continue;
-        const woodland = density(u - .5, v - .5);
-        const cluster = perlin(x / 54, y / 41, 18) * .44 + perlin(x / 155, y / 118, 51) * .41;
-        // Small-scale clumping: copses and gaps instead of an even scatter.
-        const clump = perlin(x / 26, y / 19, 93) * .3;
+        const broad = perlin(x / 155, y / 118, 51);
+        const fine = perlin(x / 26, y / 19, 93);
+        const cluster = perlin(x / 54, y / 41, 18) * .44 + broad * .41;
+        woodlandSample(terrain, u, v, broad, fine, hash(i,j,58), habitat);
+        const woodland = habitat.cover;
         const openWetland = biome === Biome.SALT_MARSH || biome === Biome.FEN;
         const riparian = banks < 20 && !WET.has(biome) ? .12 : 0;
         const exposure = ROCK.has(biome) || biome === Biome.MONTANE_GRASS || biome === Biome.BLANKET_BOG ? -.39
           : HEATH.has(biome) || openWetland ? -.16 : .035;
-        const chance = clamp(woodland * .83 + cluster + clump + riparian + exposure,
-          openWetland ? 0 : .007, openWetland ? .025 : .9);
+        const exposed = ROCK.has(biome) || biome === Biome.MONTANE_GRASS || biome === Biome.BLANKET_BOG;
+        woodlandStructure(woodland, cluster, fine, riparian, exposure, openWetland ? .025 : exposed ? .035 : .9, stand);
+        const chance = stand.canopy;
         const variation = hash(i, j, 55);
         // A rare standalone tree out in open grassland.
         const lone = !ROCK.has(biome) && !HEATH.has(biome) && !openWetland && biome !== Biome.MONTANE_GRASS
           && woodland < .2 && hash(i, j, 57) < .011;
         const shrub = marker >= chance && !lone;
         // Woodland margins carry thicker scrub than open ground or deep wood.
-        const edge = clamp(1 - Math.abs(woodland + cluster * .5 - .42) / .32, 0, 1);
+        const edge = stand.edge;
         const scrubChance = (HEATH.has(biome) ? .25 : openWetland ? .04 : biome === Biome.MONTANE_GRASS ? .09
           : banks < 17 ? .17 : .11) + (openWetland ? 0 : edge * .14);
         if (!shrub || (!ROCK.has(biome) && marker < chance + scrubChance + Math.max(0, cluster) * .17)) {
-          const species = shrub ? shrubSpecies(biome, banks, variation)
-            : treeSpecies(biome, terrain.elevation[index], banks, woodland, variation);
+          const speciesBiome = woodland > .15 && !HEATH.has(biome) && !WET.has(biome) && !exposed ? habitat.biome ?? biome : biome;
+          const species = shrub ? shrubSpecies(speciesBiome, banks, variation)
+            : treeSpecies(speciesBiome, terrain.elevation[index], banks, woodland, variation);
           let size;
           if (shrub) {
             size = (7.1 + hash(i, j, 51) * 12) * (1 + edge * .18);
             if (species === "heather" || species === "bilberry" || species === "bogMyrtle") size *= .70;
             if (species === "juniper") size *= .85;
           } else {
-            size = treeSize(species, lone ? .7 + hash(i, j, 51) * .3 : hash(i, j, 51), woodland);
+            size = treeSize(species, lone ? .7 + hash(i, j, 51) * .3 : standAge(hash(i,j,51),woodland,stand.glade,fine), woodland);
           }
           const crown = y - size * (shrub ? .31 : .54), clearance = size * (shrub ? .37 : .52);
           if (clearWoody?.(u, v, x, crown, clearance, shrub, size)) continue;
@@ -204,9 +225,22 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
           const light = clamp(.48 + terrain.hillshade[index] * .72
             + (hash(i, j, 53) - .5) * .32 + perlin(x / 106, y / 76, 72) * .27
             - (shrub ? 0 : clamp(woodland - .5, 0, .5) * .25), 0, .999);
-          plants.push({x, y, size, species, variant: Math.floor(light * 17), shrub, season});
+          plants.push({x, y, size, species, variant: Math.round(light * 8) * 2, shrub, season});
         } else if (marker > .55 && x > left - 9 && x < right + 9 && y > top - 9 && y < bottom + 9) {
           if (showRoads && roads.distance(x, y, 10) < 7) continue;
+          if (woodland > .18 && !exposed && !openWetland && banks > 8 &&
+              hash(i,j,602) < woodland * .55 + edge*.28 + stand.glade*.2 &&
+              !(clearWoody?.(u,v,x,y-2,6,true,6)) &&
+              !inField?.(x-5,y-3) && !inField?.(x+5,y-3) && !inField?.(x,y-6) &&
+              waterways.distance(x,y-4)>6 && (!showRoads || roads.distance(x,y-3,12)>ROAD_HALF+6)) {
+            if (terrain.coast[index] < 28) {
+              shoreline.sampleWorld(x,y-4,coast);
+              if (coast.distance < coast.width+.18) continue;
+            }
+            if (tier > 0) paintForestFloor(context,x,y,forestFloorKind(habitat.biome??biome,
+              terrain.moisture?.[index]??.5,hash(i,j,603),season),i*1777+j,season,detail);
+            continue;
+          }
           const talus = perlin(x / 26, y / 18, 701) * .28 + perlin(x / 87, y / 58, 702) * .35;
           if (detail && ROCK.has(biome) && marker < .68 - talus) continue;
           context.globalAlpha = clamp(1 + terrain.hillshade[index] * .68, .46, 1);
@@ -224,3 +258,4 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
     return plants;
   };
 }
+

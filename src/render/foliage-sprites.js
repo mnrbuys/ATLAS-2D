@@ -6,6 +6,8 @@ const COLORS = {
   beech: ["#2c3c23", "#4e6334", "#748b49", "#a8b570"],
   birch: ["#2c4228", "#40633a", "#68894c", "#a2af70"],
   pine: ["#203934", "#335848", "#54765a", "#83977b"],
+  ash: ["#30462b", "#537344", "#849d5b", "#b0bb7a"],
+  holly: ["#1e3526", "#34543a", "#50794a", "#87a466"],
   willow: ["#343f25", "#53633a", "#829254", "#acb578"],
   alder: ["#223a2b", "#3c5841", "#638451", "#9cab6b"],
   rowan: ["#35452b", "#536938", "#788e4e", "#aab677"],
@@ -25,6 +27,9 @@ const AUTUMN = [
   ["#453726", "#765536", "#9b6c40", "#b28a55"],
   ["#422f25", "#704331", "#92573c", "#ad7951"],
 ];
+const GOLD_LEAVES = ["#54472a","#8b722d","#b99b41","#d8c06c"];
+const COPPER_LEAVES = ["#513728","#875234","#b4773d","#d2a05e"];
+const RED_LEAVES = ["#4a322a","#884a36","#af6847","#cf9761"];
 const FROST = ["#4c5e50", "#87988a", "#bac7bb", "#e5edf1"];
 
 // Step 3 redraw: crowns sit higher so more trunk shows, broadleaf crowns are
@@ -34,6 +39,8 @@ const TREE_SHAPES = {
   beech: { bark: "#9a9580", trunk: 4.9, forks: [[34,40],[60,37]], center: [48, 32, 19, 1.2], spread: [16, 24], lobes: 12 },
   birch: { bark: "#c6c4ad", trunk: 3.8, forks: [[29,47],[57,28],[63,56]], center: [46, 31, 13, 1.08], spread: [22, 23], lobes: 11 },
   pine: { bark: "#998164", trunk: 4.2, forks: [[29,40],[68,37],[66,52]], center: [52, 29, 19, .79], spread: [20, 19], lobes: 11 },
+  ash: { bark: "#a09680", trunk: 4.6, forks: [[23,52],[44,23],[73,43]], center: [48, 31, 13, .96], spread: [29, 23], lobes: 14 },
+  holly: { bark: "#857d69", trunk: 4.1, forks: [[35,54],[59,44]], center: [48, 45, 19, 1.35], spread: [13, 20], lobes: 12, buds: ["#a24536","#d3795a"] },
   willow: { bark: "#7b7650", trunk: 5.6, forks: [[24,50],[68,46],[41,32]], center: [48, 43, 21, .9], spread: [25, 18], lobes: 14 },
   alder: {bark: "#716758", trunk: 4.6, forks: [[31,42],[61,44],[47,26]], center: [49,36,17,1.18], spread: [18,22], lobes: 11},
   rowan: {bark: "#a2987d", trunk: 3.9, forks: [[30,54],[66,45],[49,25]], center: [49,41,13,1.02], spread: [23,18], lobes: 11, buds: ["#9e4e3c","#c66d48"]},
@@ -51,8 +58,41 @@ const SHRUB_SHAPES = {
   heather: {center: [48, 60, 25, .66], spread: [22, 11], lobes: 12, buds: ["#a3758e", "#d3a3ad"]},
 };
 
-const EVERGREEN = new Set(["pine", "gorse", "juniper", "heather"]);
+const EVERGREEN = new Set(["pine", "holly", "gorse", "juniper", "heather"]);
+export const evergreenFoliage = species => EVERGREEN.has(species);
 const CACHE = new Map();
+const CACHE_BYTES = 48 * 1024 * 1024;
+let cachedBytes = 0;
+
+// Collapse visually identical styles, shared by chunk, depth and motion
+// painters; this avoids growing caches for inactive seasonal overlays.
+export function foliageStyle(species, season) {
+  if (season === "winter") return season;
+  if (season === "dormant" || season === "autumn") return !EVERGREEN.has(species) || (season === "autumn" && species === "holly") ? season : "";
+  if (season === "spring") return !EVERGREEN.has(species) || species === "gorse" ? season : "";
+  if (season === "summer") return ["heather","bramble","bilberry","juniper"].includes(species) ? season : "";
+  return "";
+}
+
+export function foliagePalette(species, season, variant) {
+  const style=foliageStyle(species,season);
+  if (style === "winter" && EVERGREEN.has(species)) return FROST;
+  if (style === "autumn" && !EVERGREEN.has(species)) {
+    if (["birch","ash","willow","hazel"].includes(species)) return GOLD_LEAVES;
+    if (["beech","oak"].includes(species)) return COPPER_LEAVES;
+    if (["rowan","hawthorn","bramble","bilberry"].includes(species)) return RED_LEAVES;
+    return AUTUMN[Math.floor(hash(variant,species.length,654)*AUTUMN.length)];
+  }
+  return COLORS[species];
+}
+
+function fruiting(species, style) {
+  if (species === "hawthorn" || species === "gorse") return style === "spring";
+  if (species === "holly") return style === "autumn" || style === "winter";
+  if (species === "rowan") return style === "autumn";
+  if (["heather","bilberry","juniper","bramble"].includes(species)) return style === "summer" || (species === "bramble" && style === "autumn");
+  return species === "bogMyrtle" && style === "spring";
+}
 const SPRITE_WIDTH = 96;
 const SPRITE_HEIGHT = 104;
 const ROOT_Y = 93;
@@ -86,7 +126,7 @@ function lobe(context, x, y, radius, stretch, seed, colors, detail) {
   context.fillStyle = gradient;
   context.fill();
 
-  for (let i = 0; i < (detail ? 155 : 62); i++) {
+  for (let i = 0; i < (detail ? 112 : 62); i++) {
     const angle = hash(seed, i, 124) * Math.PI * 2;
     const spread = Math.sqrt(hash(seed, i, 125)) * radius * .78;
     const dx = Math.cos(angle) * spread;
@@ -96,7 +136,7 @@ function lobe(context, x, y, radius, stretch, seed, colors, detail) {
     context.fillStyle = sunlit ? (light > .74 ? fleck : sun) : shadow;
     context.globalAlpha = .19 + light * .52;
     const size = (detail ? .39 : .72) + light * 1.64;
-    if (detail && i % 4 !== 0) {
+    if (detail && i % 3 === 0) {
       context.beginPath();
       context.ellipse(x + dx, y + dy, size, size * (.35 + light * .26), angle - .47, 0, Math.PI * 2);
       context.fill();
@@ -193,8 +233,8 @@ function paintBareBranches(context, shape, variant, snow, detail) {
   const count = detail ? 21 : 12;
   for (let i = 0; i < count; i++) {
     const seed = hash(variant, i, 651);
-    const x = cx + (seed - .5) * shape.spread[0] * 3.0;
-    const y = cy + (hash(variant, i, 652) - .57) * (shape.spread[1] * 1.5 + 29 * stretch);
+    const x = clamp(cx + (seed - .5) * shape.spread[0] * 3.0, 4, 92);
+    const y = clamp(cy + (hash(variant, i, 652) - .57) * (shape.spread[1] * 1.5 + 29 * stretch), 4, 86);
     const branch = shape.forks?.[i % shape.forks.length] ?? [cx, ROOT_Y - 19];
     const junction = [mix(branch[0], x, .61), mix(branch[1], y, .68)];
     const tip = [x, y];
@@ -263,11 +303,11 @@ function makeSprite(species, variant, detail, season) {
   const [canvas, context] = makeCanvas();
   const frozen = season === "winter";
   const autumn = season === "autumn" && !EVERGREEN.has(species);
+  const spring = season === "spring";
   const tone = autumn ? mix(-24, 10, variant / 16) : mix(-28, 23, variant / 16);
-  const palette = autumn ? AUTUMN[Math.floor(hash(variant, species.length, 654) * AUTUMN.length)]
-    : frozen && EVERGREEN.has(species) ? FROST : COLORS[species];
+  const palette = foliagePalette(species, season, variant);
   const tones = palette.map(hex => {
-    const rgb = [1, 3, 5].map(offset => clamp(Number.parseInt(hex.slice(offset, offset + 2), 16) + tone, 0, 255));
+    const rgb = [1, 3, 5].map(offset => clamp(Number.parseInt(hex.slice(offset, offset + 2), 16) + tone + (spring ? (offset === 3 ? 12 : 5) : 0), 0, 255));
     return "rgb(" + rgb.map(Math.round).join(" ") + ")";
   });
   const tree = TREE_SHAPES[species];
@@ -293,22 +333,32 @@ function makeSprite(species, variant, detail, season) {
   const uneven = tree && species !== "pine";
   const shift = uneven ? (hash(variant, species.length, 701) - .5) * sx * .3 : 0;
   const heavy = hash(variant, 7, 702) * Math.PI * 2;
-  lobe(crown, cx + shift * .5, cy + 4, radius * (uneven ? .9 : 1), stretch, variant * 17, tones, detail);
+  // Scots pine has open, horizontal shelves of needles; ash has a light,
+  // divided crown rather than one large continuous ball of leaves.
+  if (species !== "pine") lobe(crown, cx + shift * .5, cy + 4,
+    radius * (species === "ash" ? .68 : uneven ? .9 : 1), stretch, variant * 17, tones, detail);
   const lobes = [];
   for (let i = 0; i < shape.lobes; i++) {
+    if (species === "pine") break;
     // Notches: a few lobes left out so the outline is not a smooth blob.
-    if (uneven && hash(variant, i, 703) < .15) continue;
+    if (uneven && hash(variant, i, 703) < (species === "ash" ? .21 : .15)) continue;
     const theta = i / shape.lobes * Math.PI * 2 + hash(variant, i, 73) * .48;
     const reach = (.43 + hash(variant, i, 95) * .55) * (uneven ? 1 + Math.cos(theta - heavy) * .16 : 1);
     let width = radius * (species === "birch" ? .49 : .34) + hash(variant, i, 329) * 6.9;
     if (uneven) width *= .8 + hash(variant, i, 704) * .42;
+    if (species === "ash") width *= .85;
     const vertical = .64 + hash(variant, i, 328) * .32;
     const x = clamp(cx + shift + Math.cos(theta) * reach * sx, 3 + width, SPRITE_WIDTH - 3 - width);
     const y = Math.max(2 + width * vertical, cy + Math.sin(theta) * reach * sy);
     lobes.push([x, y, width, vertical, variant * 53 + i]);
   }
   if (species === "pine") {
-    lobes.push([29, 46, 14, .54, variant + 503], [64, 47, 15, .53, variant + 504], [53, 16, 10, .80, variant + 505]);
+    for (let i=0;i<9;i++) {
+      const row=Math.floor(i/3), side=i%3-1, r=hash(variant,i,812);
+      const width=9+row*2.5+r*3;
+      lobes.push([48+side*(10+row*6)+(r-.5)*9, 15+row*15+(r-.5)*8,
+        width, .48+r*.13, variant*53+i+503]);
+    }
   }
   lobes.sort((a, b) => b[1] - a[1] || b[0] - a[0]);
   for (const [x, y, r, vertical, seed] of lobes) {
@@ -322,33 +372,39 @@ function makeSprite(species, variant, detail, season) {
     }
   }
   shadeCrown(crown, shape, tones, variant, Boolean(tree), detail);
-  context.drawImage(crownCanvas, 0, 0, SPRITE_WIDTH, SPRITE_HEIGHT);
-  if (tree && detail && species !== "pine") paintVisibleLimbs(context, species, shape, variant);
-
-  if (species === "willow") drawWillowTwigs(context, variant, tones);
-  if (shape.buds) {
+  if (shape.buds && fruiting(species, season)) {
+    crown.globalCompositeOperation = "source-atop";
     for (let i = 0; i < (detail ? 93 : 36); i++) {
       const theta = hash(variant, i, 507) * Math.PI * 2;
       const reach = Math.sqrt(hash(variant, i, 509));
       const x = cx + Math.cos(theta) * reach * (sx + 8);
       const y = cy + Math.sin(theta) * reach * (sy + 6);
       const seed = hash(variant, i, 511);
-      context.fillStyle = shape.buds[seed > .62 ? 1 : 0];
+      crown.fillStyle = shape.buds[seed > .62 ? 1 : 0];
       const width = species === "bramble" ? 1.4 + seed : 1.0 + seed * 1.4;
-      context.fillRect(x, y, width, .69 + seed);
+      crown.fillRect(x, y, width, .69 + seed);
     }
+    crown.globalCompositeOperation = "source-over";
   }
+  context.drawImage(crownCanvas, 0, 0, SPRITE_WIDTH, SPRITE_HEIGHT);
+  if (tree && detail && species !== "pine") paintVisibleLimbs(context, species, shape, variant);
+  if (species === "willow") drawWillowTwigs(context, variant, tones);
   return canvas;
 }
 
 function foliageSprite(species, variant, detail, season) {
-  const style = season === "autumn" || season === "dormant" || season === "winter" ? season : "";
+  const style = foliageStyle(species, season);
   const key = species + "-" + variant + "-" + detail + "-" + style;
   const cached = CACHE.get(key);
   const sprite = cached ?? makeSprite(species, variant, detail, style);
   if (cached) CACHE.delete(key);
+  else cachedBytes += sprite.width * sprite.height * 4;
   CACHE.set(key, sprite);
-  if (CACHE.size > 450) CACHE.delete(CACHE.keys().next().value);
+  while (cachedBytes > CACHE_BYTES || CACHE.size > 450) {
+    const oldest = CACHE.keys().next().value, evicted = CACHE.get(oldest);
+    cachedBytes -= evicted.width * evicted.height * 4;
+    CACHE.delete(oldest);
+  }
   return sprite;
 }
 
@@ -362,7 +418,7 @@ const LEAF_PATCHES = new Map();
 
 export function movingLeaves({x, y, size, species, variant, season}) {
   if ((season === "winter" || season === "dormant") && !EVERGREEN.has(species)) return [];
-  const key = species + "-" + variant + "-" + (season ?? "");
+  const key = species + "-" + variant + "-" + foliageStyle(species,season);
   if (!LEAF_PATCHES.has(key)) {
     const sprite = foliageSprite(species, variant, true, season);
     const [cx, cy, radius] = (TREE_SHAPES[species] ?? SHRUB_SHAPES[species]).center;
@@ -384,6 +440,11 @@ export function movingLeaves({x, y, size, species, variant, season}) {
       return {canvas, px, py};
     });
     LEAF_PATCHES.set(key, patches);
+    if (LEAF_PATCHES.size > 128) LEAF_PATCHES.delete(LEAF_PATCHES.keys().next().value);
+  } else {
+    const patches = LEAF_PATCHES.get(key);
+    LEAF_PATCHES.delete(key);
+    LEAF_PATCHES.set(key, patches);
   }
   const scale = size / SPRITE_WIDTH;
   return LEAF_PATCHES.get(key).map(({canvas, px, py}) => ({
@@ -391,3 +452,6 @@ export function movingLeaves({x, y, size, species, variant, season}) {
     width: 16 * scale, height: 14 * scale,
   }));
 }
+
+
+export function foliageCacheStats() { return {entries:CACHE.size, bytes:cachedBytes, leafPatches:LEAF_PATCHES.size, limit:CACHE_BYTES}; }
