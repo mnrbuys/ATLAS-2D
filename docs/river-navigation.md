@@ -2,19 +2,39 @@
 
 Open **Map legend → Navigable rivers** and select a river. The picker groups named rivers first, followed by channels identified by their upstream coordinates. Click a distance beside a boat class to jump to its last reachable point. A dash means that the vessel cannot enter. The ≋ symbol marks an upstream limit caused by rapids. An anchor marks other limits. Hover over either marker to see why boats stop. For a slope limit, the tooltip shows the gradient on the last passable stretch and the gradient immediately upstream. Zoomed out, markers appear as small circles.
 
-To inspect a rapid, choose **River Tay** or **River Dee (Galloway)** and click the shallow-draught distance. Look just upstream of the marker. The exposed rocks and whitewater remain visible when you switch off the overlay. At LOD 0, the foam moves downstream even when the game clock is paused. Reduced motion keeps the whitewater still. At 3× zoom and closer, reflections also follow the current when motion is enabled. Water moves more slowly at the banks and speeds up through constrictions. At rapids, foam divides around exposed rocks and spreads downstream. Larger drops produce faster wakes. These effects leave boat limits unchanged.
+To inspect a rapid, choose **River Tay** or **River Dee (Galloway)** and click the oak logboat distance. Look just upstream of the marker. The exposed rocks and whitewater remain visible when you switch off the overlay. At LOD 0, the foam moves downstream even when the game clock is paused. Reduced motion keeps the whitewater still. At 3× zoom and closer, reflections also follow the current when motion is enabled. Water moves more slowly at the banks and speeds up through constrictions. At rapids, foam divides around exposed rocks and spreads downstream. Larger drops produce faster wakes. These effects leave boat limits unchanged.
 
 The terrain model identifies 800 stretches with rapids, including 60 that stop a mapped route. Several adjacent stretches can form one rapid. These are estimates based on riverbed elevation.
 
 Zoom in to see connected lakes shaded by the largest boat that can reach each part of the lake. Red marks inaccessible water. Hover over the lake to see estimated depth and access.
 
-The shipped map has **252 continuous routes** covering 6,283.0 km. These include 94 named routes and 158 channels identified by coordinates. Merchant boats can enter 111 routes and large barges can enter 17. Of 386 connected lake basins, 368 have some accessible water.
+The shipped map has **252 continuous routes** covering 6,283.0 km. These include 94 named routes and 158 channels identified by coordinates. Clinker traders can enter 111 routes and knarrs can enter 17. Of 386 connected lake basins, 368 have some accessible water.
+
+## Trading by boat
+
+Build a wooden jetty or three timber quays in a straight line beside open water. Finish construction, then select the deck. Stock a storehouse in the same settlement. Choose an available berth, charter a boat, pick a market and select the goods to swap. The load slider sets the most you are willing to send. Check the exact offer before pressing **Send boat**.
+
+| Hull | Light cyan | Blue | Navy | Units each way |
+| --- | --- | --- | --- | ---: |
+| Oak logboat | Yes | Yes | Yes | 8 |
+| Clinker trader | — | Yes | Yes | 30 |
+| Knarr | — | — | Yes | 80 |
+
+The shallowest water beside the berth determines access. On rivers the survey includes downstream restrictions. Coastal berths use local water depth. A harbour on uncharted inland water cannot dispatch boats.
+
+All three hulls can barter at a local market in six days. Only the knarr can cross open seas to Normandy (18 days), Flanders (22 days) or Norway (36 days). These are round trips. Markets are abstract trading partners. The map shows the river or coastal approach, with the crossing and foreign market simulated off-map. The game uses fixed exchange values, journey times and cargo units for balance.
+
+The storehouse releases only goods unclaimed by haulers. Each berth handles one voyage at a time. Imports go into village storehouses on return. Excess cargo waits aboard for space. Voyages persist through saves, and demolishing a deck does not cancel an order already at sea.
+
+### Hull references
+
+The [River Lea logboat](https://museum-collection.hackney.gov.uk/object-1996-37) provides an English example of a hollowed oak hull for small loads. The sailing boats draw on North Sea shipbuilding of the period. The Danish [Skuldelev 3](https://www.vikingeskibsmuseet.dk/en/visit-the-museum/exhibitions/the-five-viking-ships/skuldelev-3) informs the small clinker-built trader. The Norwegian [Skuldelev 1](https://www.vikingeskibsmuseet.dk/en/visit-the-museum/exhibitions/the-five-viking-ships/skuldelev-1) informs the broad, ocean-going knarr. These are archaeological parallels for 1066, not evidence that each hull visited every simulated river.
 
 ## Coverage audit
 
 All 25 rivers labelled on the base map now have a navigable section. The previous 5 km minimum removed the whole route if the first steep section occurred too close to the mouth. Four labelled rivers gained their first charted passage. The North Esk and the Galloway Dee also gained entries in the navigation picker.
 
-| Newly charted river | Small boat (km) | Merchant (km) | Barge (km) |
+| Newly charted river | Small boat (km) | Merchant (km) | Knarr (km) |
 | --- | ---: | ---: | ---: |
 | Dee (Aberdeenshire) | 34.2 | 2.6 | — |
 | North Esk | 17.1 | 4.3 | — |
@@ -29,7 +49,7 @@ The terrain classifies 127 coastal outlets as rivers. Of these, 110 support a co
 
 The distances below follow the displayed channel inland from the river mouth. The grade in the final column is the first failing grade. The two Scottish Dees have separate outlets and profiles.
 
-| River | Small boat (km) | Merchant (km) | Barge (km) | Why passage ends |
+| River | Small boat (km) | Merchant (km) | Knarr (km) | Why passage ends |
 | --- | ---: | ---: | ---: | --- |
 | Nith | 39.1 | 21.8 | — | The old 23.5 km stop relied on one low reading. The later gradient reaches 2.09 m/km. |
 | Dee (Galloway) | 3.7 | 3.1 | — | The terrain rises from 10 m to 26 m in two steps. The lower drop still qualifies as rapids. |
@@ -44,13 +64,13 @@ The distances below follow the displayed channel inland from the river mouth. Th
 
 | Colour | Largest boat | Minimum channel width | Minimum depth | Maximum average gradient |
 | --- | --- | ---: | ---: | ---: |
-| Navy | Large barge | 35 m | 1.8 m | 0.70 m/km |
-| Blue | Merchant boat | 16 m | 1.0 m | 1.00 m/km |
-| Light cyan | Shallow-draught boat | 9 m | 0.75 m | 2.00 m/km |
+| Navy | Knarr | 35 m | 1.8 m | 0.70 m/km |
+| Blue | Clinker trader | 16 m | 1.0 m | 1.00 m/km |
+| Light cyan | Oak logboat | 9 m | 0.75 m | 2.00 m/km |
 
-At every reach, Atlas tries the largest boat that could arrive from downstream. If that boat fails any check, Atlas tries the next smaller class. A wider pool beyond a shallow stretch cannot restore barge access. Tributaries inherit their downstream restrictions and receive their own checks.
+At every reach, Atlas tries the largest boat that could arrive from downstream. If that boat fails any check, Atlas tries the next smaller class. A wider pool beyond a shallow stretch cannot restore knarr access. Tributaries inherit their downstream restrictions and receive their own checks.
 
-On the Trent a barge can travel 116.8 km inland to Nottingham. Merchant boats can continue to 187.4 km and shallow-draught boats to 220.8 km. All three classes can still stop at the same point if they encounter a barrier.
+On the Trent a knarr can travel 116.8 km inland to Nottingham. Clinker traders can continue to 187.4 km and shallow-draught boats to 220.8 km. All three classes can still stop at the same point if they encounter a barrier.
 
 Each route must have 3 km of continuous passage from the coast or a qualifying confluence. A tributary needs its own 3 km. Individual boat classes can cover shorter distances.
 
@@ -65,8 +85,8 @@ Each route must have 3 km of continuous passage from the coast or a qualifying c
 
 The model starts in 1066. The following historical accounts inform the gameplay assumptions. They cannot establish exact conditions in that year.
 
-* The [Trent](https://en.wikipedia.org/wiki/River_Trent#Navigation) model reaches well beyond Nottingham. The account identifies Trent Bridge as a difficulty before later improvements. The game assumes the bridge stops large barges and lets smaller boats pass.
-* On the [Great Ouse](https://en.wikipedia.org/wiki/River_Great_Ouse), later works from St Ives towards St Neots and Bedford bypassed mill weirs and shallows. For gameplay the model ends barge and merchant access near St Ives and lets shallow-draught craft continue to St Neots. These are approximate limits based on the stretch that later required improvements. The historical record does not establish continuous passage to St Neots in 1066.
+* The [Trent](https://en.wikipedia.org/wiki/River_Trent#Navigation) model reaches well beyond Nottingham. The account identifies Trent Bridge as a difficulty before later improvements. The game assumes the bridge stops knarrs and lets smaller boats pass.
+* On the [Great Ouse](https://en.wikipedia.org/wiki/River_Great_Ouse), later works from St Ives towards St Neots and Bedford bypassed mill weirs and shallows. For gameplay the model ends knarr and merchant access near St Ives and lets shallow-draught craft continue to St Neots. These are approximate limits based on the stretch that later required improvements. The historical record does not establish continuous passage to St Neots in 1066.
 * The [Humber](https://en.wikipedia.org/wiki/Humber) connects the Trent and [Yorkshire Ouse](https://en.wikipedia.org/wiki/River_Ouse,_Yorkshire). The simulation follows the Ouse past York. Its shared downstream stretch at Trent Falls is counted once under the Trent.
 * The [Thames](https://en.wikipedia.org/wiki/River_Thames) route passes Oxford. The [Severn](https://en.wikipedia.org/wiki/River_Severn) passes Worcester. Later locks and engineering works make modern limits unreliable guides to the medieval period.
 * The [Wye](https://en.wikipedia.org/wiki/River_Wye) illustrates a limitation. The generated confluence lies near Gloucester instead of Chepstow. The overlay follows the water drawn in the game. Historical accounts also describe obstructions on this river. The simulated Weaver likewise extends into parts of the historical Severn catchment.
@@ -77,7 +97,7 @@ Distances are kilometres from the mapped outlet or confluence to the farthest po
 
 Run `node tools/review-rivers.mjs` to regenerate this table and verify labelled rivers, route connections, lake access, vessel limits and distances against the shipped terrain. The tool reports the coordinates of uncharted river mouths on standard error.
 
-| Channel | Downstream | Upstream limit | Small boat | Merchant | Barge | Reason for stop |
+| Channel | Downstream | Upstream limit | Small boat | Merchant | Knarr | Reason for stop |
 | --- | --- | --- | ---: | ---: | ---: | --- |
 | River Thames | Thames estuary | 51.65°N 1.90°W | 223.8 | 209.6 | 161.6 | Channel too shallow or narrow |
 | River Trent | Humber | 52.66°N 2.14°W | 220.8 | 187.4 | 116.8 | Channel too shallow or narrow |

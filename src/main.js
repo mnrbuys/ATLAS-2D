@@ -1,3 +1,4 @@
+import { makeBoatLayer } from "./render/trading-boats.js";
 import { FrameSchedule } from "./frame-schedule.js";
 import { beginFrame, endFrame, measure, profiling, setSceneReader } from "./performance-timings.js";
 import { Camera } from "./camera/camera.js";
@@ -81,6 +82,7 @@ async function start() {
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
   const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
+  const drawBoats = makeBoatLayer(map, buildings.waterProbe);
   const navigation = makeRiverNavigation(map, renderer, camera);
 
   makePaperGrain();
@@ -418,6 +420,7 @@ async function start() {
     measure("Renderer: animation", () => renderer.present(camera, now, animate, redraw || villagersChanged, local, paused));
     measure("Overlay: clouds", () => clouds.draw(camera, now, moved || pauseChanged, paused, air));
     measure("Overlay: contours", () => contours.draw(camera, now, moved));
+    drawBoats(population.villages, camera, calendar.tick);
     measure("Overlay: navigation", () => navigation.draw(pointer));
     measure("UI: tools and inspectors",()=>{
       fieldTool.draw(now, moved, renderer.fieldLod);

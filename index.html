@@ -177,6 +177,21 @@
     <label for="building-canopy-style">Canopy style</label>
     <select id="building-canopy-style"></select>
   </div>
+  <section id="building-shipping" hidden>
+    <h3>Charter a trading boat</h3>
+    <p id="building-fleet"></p>
+    <p id="building-harbour-note"></p>
+    <div id="building-charter">
+      <label>Berth <select id="building-berth"></select></label>
+      <label>Boat <select id="building-boat"></select></label>
+      <label>Market <select id="building-market"></select></label>
+      <label>Send <select id="building-sell"></select></label>
+      <label>Bring back <select id="building-buy"></select></label>
+      <label>Load up to <input type="range" min="1" id="building-load"><output id="building-units"></output></label>
+      <p id="building-quote" aria-live="polite"></p>
+      <button type="button" id="building-sail">Send boat</button>
+    </div>
+  </section>
   <div id="building-production">
     <div class="building-buffers" id="building-buffers">
       <section aria-label="Input buffer">

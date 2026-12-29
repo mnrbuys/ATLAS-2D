@@ -26,11 +26,11 @@ export const isHarbourStructure = type => HARBOUR_TYPES.includes(type);
 export const BERTH_RUN = 3;
 
 // Vessels plausible for England c. 1066. `draft` is the shallowest class the
-// hull can float in. Ships arrive in a later phase; berths record depth now.
+// hull can float in. Cargo is measured in game goods per leg.
 export const VESSELS = Object.freeze({
-  "river-boat": {name: "Small Riverboat", draft: DEPTH.SHALLOW, cargo: 8},
-  "coastal-trader": {name: "Coastal Trading Vessel", draft: DEPTH.MEDIUM, cargo: 30},
-  "merchant-ship": {name: "Large Merchant Vessel", draft: DEPTH.DEEP, cargo: 80},
+  "river-boat": {name: "Oak logboat", draft: DEPTH.SHALLOW, cargo: 8},
+  "coastal-trader": {name: "Clinker trader", draft: DEPTH.MEDIUM, cargo: 30},
+  "merchant-ship": {name: "Knarr", draft: DEPTH.DEEP, cargo: 80, ocean: true},
 });
 export const vesselsFor = depth => Object.entries(VESSELS).filter(([, v]) => depth >= v.draft).map(([id]) => id);
 
@@ -66,14 +66,17 @@ export function quayJoins(rect, grid) {
   return mask;
 }
 
-const describe = berths => berths.length
-  ? `${berths.length} berth${berths.length === 1 ? "" : "s"} · ${vesselsFor(Math.max(...berths.map(b => b.depth))).map(id => VESSELS[id].name).join(", ")}`
-  : "";
+function describe(berths) {
+  const usable = berths.filter(b => b.passage !== null);
+  const names = vesselsFor(Math.max(...usable.map(b => b.depth))).map(id => VESSELS[id].name);
+  return `${berths.length} berth${berths.length === 1 ? "" : "s"} · ${names.join(", ") || "No charted passage"}`;
+}
 
-function berth(kind, id, edge, a, b, out, depths, cells) {
-  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+function berth(kind, id, edge, a, b, out, depths, cells, water, probe) {
+  const at = centreOf(...water[Math.floor(water.length / 2)]);
+  const passage = !probe.passage ? undefined : water.every(c => probe.passage(...centreOf(...c))) ? probe.passage(...at) : null;
   return {key: `${kind}:${id}`, kind, edge, a, b, out, cells, length: cells.length,
-    at: [mid[0] + out[0] * C * 1.5, mid[1] + out[1] * C * 1.5], depth: Math.min(...depths), occupant: null};
+    at, passage, depth: Math.min(...depths), occupant: null};
 }
 
 // Berths along straight runs of quays. Each run is split into groups of
@@ -109,7 +112,7 @@ export function quayBerths(structures, probe) {
             const at = line + (side < 0 ? 0 : 1), first = group[0], last = group.at(-1) + 1;
             const a = axis ? [at * C, first * C] : [first * C, at * C];
             const b = axis ? [at * C, last * C] : [last * C, at * C];
-            berths.push(berth("quay", `${axis}:${line}:${first}:${side}`, edge, a, b, axis ? [side, 0] : [0, side], depths, cells));
+            berths.push(berth("quay", `${axis}:${line}:${first}:${side}`, edge, a, b, axis ? [side, 0] : [0, side], depths, cells, beside, probe));
           }
         }
       }
@@ -163,7 +166,7 @@ export function assessJetty(rect, probe, others = []) {
     if (open.length < BERTH_RUN) continue;
     const a = alongV ? [at * C, j0 * C] : [i0 * C, at * C];
     const b = alongV ? [at * C, j1 * C] : [i1 * C, at * C];
-    berths.push(berth("jetty", `${i0}:${j0}:${edge}`, edge, a, b, out, open.map(c => depthAt(probe, ...c)), cells));
+    berths.push(berth("jetty", `${i0}:${j0}:${edge}`, edge, a, b, out, open.map(c => depthAt(probe, ...c)), cells, open, probe));
   }
   const waterDepth = Math.max(...depths);
   return {reason: "", waterEdge: sea[0], landEdge: land[0], waterDepth, wet: true, berths,
@@ -171,7 +174,7 @@ export function assessJetty(rect, probe, others = []) {
 }
 
 // Recompute deck joins and berths after any harbour work changes. Berths
-// keep their occupant (a ship, later) when the same berth still exists.
+// keep their occupant when the same berth still exists.
 export function harbourLayout(structures, probe, previous = []) {
   const grid = harbourGrid(structures);
   const joins = new Map(structures.filter(b => b.type === QUAY).map(b => [b, quayJoins(b, grid)]));
@@ -185,6 +188,7 @@ export function harbourLayout(structures, probe, previous = []) {
   const byStructure = new Map(structures.map(s => [s, []]));
   for (const b of berths) {
     const owners = new Set(b.cells.map(([i, j]) => grid.get(key(i, j))));
+    b.ready = [...owners].every(owner => owner && !owner.construction);
     for (const owner of owners) byStructure.get(owner)?.push(b);
   }
   return {joins, berths, byStructure};

@@ -1,3 +1,4 @@
+import { unload } from "./Shipping.js";
 import { Biome, WOODLAND_BIOMES } from "../config.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { hovelAppearance } from "../render/hovel-art.js";
@@ -254,7 +255,8 @@ export function constructionPhase(site) {
 export function productionStatus(building, sources=[]){
   if(building.construction)return "Under construction";
   if(isHarbourStructure(building.type)){
-    const berths=building.berths?.length??0;
+    const berths=building.berths?.filter(b=>b.ready && b.passage!==null && !b.occupant).length??0;
+    if(!berths && building.berths?.length)return "No free berth with a charted passage";
     if(berths)return `Open · ${berths} berth${berths===1?"":"s"} ready for shipping`;
     return building.type===QUAY?"Open · Line up three quays beside open water to form a berth":"Open · No clear water alongside for a berth";
   }
@@ -514,6 +516,7 @@ export class BuildingManager extends EventTarget {
       this.#release(site);
       site.construction = null;
       site.builtAt = this.tick;
+      if (isHarbourStructure(site.type)) this.#refreshHarbour();
       this.dispatchEvent(new CustomEvent("completed",{detail:site}));
     }
     if (phase !== constructionPhase(site)) this.dispatchEvent(new Event("appearancechange"));
@@ -581,6 +584,7 @@ export class BuildingManager extends EventTarget {
     // With no configured targets retain the original fast path.
     let budgets;
     for (const village of population?.villages ?? []) {
+      unload(village, tick, BUILDINGS);
       const room=stockRoom(village);
       if (!room) continue;
       budgets??=new Map();

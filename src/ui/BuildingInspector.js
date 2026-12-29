@@ -1,3 +1,5 @@
+import { createShippingPanel } from "./ShippingPanel.js";
+import { isHarbourStructure } from "../systems/harbour.js";
 import { createSupplyPanel } from "./SupplyPanel.js";
 import { isStore } from "../systems/ResourceEconomy.js";
 import { constructionStages, waitingReason, WORKSHOP } from "../systems/Construction.js";
@@ -50,6 +52,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     if (manager.setStallCanopy(selected, canopySelect.value)) update();
   });
   const population = manager.fieldManager.population;
+  const shipping = createShippingPanel(el, manager, population);
   // Houses: draw a garden plot, or jump to the one they already have.
   const gardenButton = document.createElement("button");
   gardenButton.type = "button";
@@ -104,6 +107,10 @@ export function createBuildingInspector(panel, manager, options = {}) {
     if (selected.construction || selected.type === WORKSHOP) {
       updateConstruction();
       return;
+    }
+    if (isHarbourStructure(selected.type)) {
+      el("terrain").textContent = productionStatus(selected);
+      return shipping(selected);
     }
     if (selected.type === "market-stall") {
       const canopy = Object.hasOwn(STALL_CANOPIES, selected.stallCanopy) ? selected.stallCanopy : DEFAULT_STALL_CANOPY;
@@ -175,7 +182,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
     productionButton.hidden = true;
     const stall = !selected?.npcTown && !building && selected?.type === "market-stall";
     el("canopy").hidden = !stall;
-    el("production").hidden = !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
+    el("shipping").hidden = !selected || !!selected.npcTown || building || !isHarbourStructure(selected.type);
+    el("production").hidden = isHarbourStructure(selected?.type) || !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
     syncGardenButton();
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];

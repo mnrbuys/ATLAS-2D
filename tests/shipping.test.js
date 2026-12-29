@@ -1,0 +1,176 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BuildingManager, BUILDINGS } from "../src/systems/BuildingManager.js";
+import { QUAY, vesselsFor } from "../src/systems/harbour.js";
+import { makeWaterProbe } from "../src/world/navigable-water.js";
+import { exportStock, quote, sail, unload } from "../src/systems/Shipping.js";
+import { Village } from "../src/systems/Villagers.js";
+import { Calendar } from "../src/systems/Calendar.js";
+import { serializeGame, applyGame } from "../src/systems/SaveGame.js";
+import { createShippingPanel } from "../src/ui/ShippingPanel.js";
+import { makeBoatLayer, track } from "../src/render/trading-boats.js";
+
+function port(tier = 3, pending = false) {
+  const terrain = {index:()=>0, land:[1], estuary:[0], channel:[2], biomeAt:()=>0};
+  const river = {sampleSurface(x,y,out) {
+    Object.assign(out, {edge:y/32-x/64 < 10 ? 1 : -1, channel:true, reachIndex:7});
+  }};
+  // The water ribbon can overlap a different terrain cell from its source.
+  const reach = {i:7, tier, points:[{x:0,y:320},{x:4,y:320}],
+    below:{i:6,tier:3,points:[{x:4,y:320},{x:4,y:332}]}};
+  const probe = makeWaterProbe(terrain, river, tier ? [{name:"Trent",reaches:[reach]}] : []);
+  const manager = new BuildingManager(terrain, {fields:[]});
+  manager.buildings = [];
+  manager.setWaterProbe(probe);
+  manager.setObstacles(()=>"That area reaches coastal water.");
+  const decks = [10,11,12].map(i => pending && i===12 ? manager.place(QUAY,i/8,79/8) : manager.create(QUAY,i/8,79/8));
+  const stock = {Logs:100};
+  const store = {type:"storehouse", id:4, u0:1,v0:1,u1:2,v1:2, inventory:{input:{},output:stock}};
+  const village = new Village("Hill", [...decks, store], 10);
+  manager.fieldManager.population = {villages:[village], forSite:()=>village};
+  return {manager,village,stock,store,berth:manager.berths[0],probe,decks};
+}
+const order = {kind:"river-boat", destination:"local", sell:"Logs", buy:"Barley", quantity:8};
+const overseas = {...order, kind:"merchant-ship", destination:"normandy", buy:"Salt", quantity:80};
+
+test("the surveyed ribbon caps both legs of all three hulls and gates sea markets",()=>{
+  for (const tier of [1,2,3]) {
+    const {village,berth} = port(tier);
+    assert.equal(berth.depth,tier);
+    assert.equal(berth.passage,"Trent");
+    for (const [i,kind] of vesselsFor(3).entries()) {
+      const quantity = [8,30,80][i];
+      assert.equal(!!quote(village,berth,{...order,kind,quantity}),i<tier);
+      assert.equal(quote(village,berth,{...order,kind,quantity:quantity+1}),null);
+      assert.equal(!!quote(village,berth,{...overseas,kind,quantity}),tier===3 && i===2);
+    }
+  }
+  const {stock,village,berth} = port();
+  stock.Wool = 8;
+  assert.equal(quote(village,berth,{...order,sell:"Wool"}),null);
+  assert.equal(quote(village,berth,{...order,sell:"Wool",quantity:4}).received,8);
+});
+
+test("uncharted channels and incomplete decks cannot launch",()=>{
+  for (const p of [port(0),port(3,true)]) {
+    assert.equal(sail(p.village,p.berth,order,0),false);
+    assert.equal(p.stock.Logs,100);
+  }
+  const {manager,decks} = port(3,true);
+  manager.applyWork(decks[2],50);
+  assert.equal(manager.berths[0].ready,true);
+});
+
+test("reserved goods, concurrent departures and partial unloading after demolition",()=>{
+  const {village,store,stock,berth} = port();
+  village.residents.push({farmTask:{haul:true,source:store,item:"Logs",want:22}});
+  assert.equal(exportStock(village).Logs,78);
+  assert.equal(sail(village,berth,overseas,0),false);
+  assert.ok(sail(village,berth,order,0));
+  assert.equal(sail(village,berth,order,0),false);
+  assert.equal(stock.Logs,92);
+  village.sites = [store];
+  stock.Bread = 26;
+  unload(village,5,BUILDINGS);
+  assert.equal(stock.Barley,undefined);
+  unload(village,6,BUILDINGS);
+  assert.equal(stock.Barley,2);
+  assert.equal(village.voyages[0].aboard,6);
+  stock.Bread -= 10;
+  unload(village,7,BUILDINGS);
+  unload(village,8,BUILDINGS);
+  assert.equal(stock.Barley,8);
+  assert.deepEqual(village.voyages,[]);
+});
+
+test("a knarr saved at sea lands exactly once after loading",()=>{
+  const {village,berth} = port();
+  assert.ok(sail(village,berth,overseas,0));
+  const baseline = {buildings:[],fields:[],sections:[],roads:new Set()};
+  const data = JSON.parse(JSON.stringify(serializeGame({
+    buildings:{buildings:village.sites}, fields:{fields:[]}, population:{villages:[village]},
+    roadManager:{placedRoads:[]}, calendar:new Calendar({day:12}), camera:{}, baseline,
+  })));
+  const target = port(), buildings = target.manager, population = buildings.fieldManager.population;
+  const sites = target.village.sites.slice();
+  buildings.create = () => sites.shift();
+  assert.deepEqual(applyGame(data,{buildings,fields:{select(){}},population,calendar:new Calendar(),baseline}),[]);
+  const loaded = population.villages[0], stock = loaded.sites.at(-1).inventory.output;
+  assert.equal(target.berth.occupant,"merchant-ship");
+  assert.equal(stock.Logs,20);
+  buildings.advance(17);
+  assert.equal(stock.Salt,undefined);
+  buildings.advance(18);
+  buildings.advance(40);
+  assert.equal(stock.Salt,80);
+  assert.equal(target.berth.occupant,null);
+  assert.equal(loaded.voyages.length,0);
+});
+
+test("voyages follow the main stem and interpolate by distance",()=>{
+  const {probe} = port();
+  const path = probe.course([10,10]);
+  assert.deepEqual(path.at(-1),[4,332]);
+  const locate = track(path);
+  assert.deepEqual(locate(.5),[4,324,Math.PI/2]);
+  assert.deepEqual(locate(1).slice(0,2),[4,332]);
+});
+
+test("harbour inspector restricts foreign destinations and dispatches the displayed quote",t=>{
+  class Element extends EventTarget {
+    dataset = {};
+    replaceChildren(...rows) { this.rows = rows; this.value = rows[0]?.value; }
+  }
+  globalThis.Option = class { constructor(label,value) { Object.assign(this,{label,value}); } };
+  t.after(()=>delete globalThis.Option);
+  const elements = {}, el = key => elements[key] ??= new Element();
+  const {manager,stock,decks} = port();
+  manager.select(decks[0]);
+  const update = createShippingPanel(el,manager,manager.fieldManager.population);
+  update(decks[0]);
+  assert.equal(el("market").rows.length,4);
+  el("boat").value = "river-boat";
+  el("charter").dispatchEvent(new Event("input"));
+  assert.equal(el("market").rows.length,1);
+  assert.equal(el("quote").textContent,"8 Logs → 8 Wheat Grain");
+  el("sail").dispatchEvent(new Event("click"));
+  assert.equal(stock.Logs,92);
+  assert.match(el("fleet").textContent,/Outbound/);
+  assert.ok(el("charter").hidden);
+});
+
+test("a sea crossing leaves the map and reappears on the return approach", t => {
+  const {village,berth,probe} = port();
+  assert.ok(sail(village,berth,overseas,0));
+  const canvases = new Set();
+  const context = new Proxy({}, {get:()=>()=>{}});
+  globalThis.document = {createElement:()=>({
+    style:{}, setAttribute(){}, getContext:()=>context, remove(){canvases.delete(this);}
+  })};
+  t.after(()=>delete globalThis.document);
+  const layer = makeBoatLayer({append:c=>canvases.add(c)},probe);
+  const camera = {zoom:4,width:800,height:600,screenAt:(x,y)=>[400+x,150+y]};
+  for (const [day,count] of [[0,1],[1,1],[7,0],[16,1]]) {
+    layer([village],camera,day);
+    assert.equal(canvases.size,count);
+  }
+  unload(village,18,BUILDINGS);
+  layer([village],camera,18);
+  assert.equal(canvases.size,0);
+});
+
+test("coastal depths and charted lake outlets constrain the approach",()=>{
+  const terrain = {index:()=>5,estuary:[]};
+  const water = {channel:false, fresh:false, edge:-100};
+  const reach = {i:6,tier:3,points:[{x:4,y:0},{x:8,y:0}]};
+  const lake = {cells:new Map([[5,{i:5,tier:1,exit:6,river:"Test"}],[6,{i:6,tier:3,river:"Test"}]])};
+  const probe = makeWaterProbe(terrain,{sampleSurface:(x,y,s)=>Object.assign(s,water)},[{name:"Test",reaches:[reach],lakes:[lake]}]);
+  assert.equal(probe(0,0),3);
+  assert.equal(probe.passage(0,0),"Coast");
+  water.edge=-1;
+  assert.equal(probe(0,0),1);
+  water.fresh=true;
+  assert.equal(probe(0,0),1);
+  assert.equal(probe.passage(0,0),"Test");
+  assert.deepEqual(probe.course([0,0]).at(-1),[8,0]);
+});
