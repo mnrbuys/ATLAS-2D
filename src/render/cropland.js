@@ -1,3 +1,4 @@
+import { fieldTone, fieldRowStyle } from "./landscape-material.js";
 import { paintFieldRows } from "./land-use.js";
 import { roadPlacementCell } from "./roads.js";
 import { clamp, hash, mix, perlin } from "../math.js";
@@ -9,6 +10,16 @@ const CROP_COLORS = {
   wheat: ["#778a47", "#b7a15f"], rye: ["#6d8756", "#ab9663"],
   barley: ["#82944e", "#c0a362"], flax: ["#7b935f", "#9c9bb9"],
 };
+
+// Keep the plot-to-plot colour shift restrained and identical at all LODs.
+function variedSoil(soil, field, frozen) {
+  const tone = fieldTone(field) * (frozen ? .25 : 1);
+  return soil.map(color => {
+    const rgb = Number.parseInt(color.slice(1,7),16);
+    const channels = [16,8,0].map((shift,k) => clamp(Math.round(((rgb >> shift) & 255) * (1 + tone * (k === 2 ? .55 : 1))),0,255));
+    return "#" + channels.map(c => c.toString(16).padStart(2,"0")).join("");
+  });
+}
 
 function line(context, a, b, width, color) {
   path(context,[a,b]);
@@ -97,10 +108,13 @@ function cropRows(context, field, frozen, growth, wind) {
   for (let j=0;j<rows;j++) {
     const offset = mix(across,opposite,(j+.5)/rows);
     const a=point(start+inset,offset), b=point(end-inset,offset);
-    line(context,a,b,ridgeWidth,"#38291e91");
+    const style = fieldRowStyle(id,j);
+    context.globalAlpha = style.alpha;
+    line(context,a,b,ridgeWidth*style.width,"#38291e91");
     line(context,[a[0],a[1]+.62],[b[0],b[1]+.62],.43,"#251f1a7e");
     line(context,[a[0],a[1]-.84],[b[0],b[1]-.84],.80,frozen ? "#dae5eab8"
       : stage==="Stubble" ? "#c6a678ad" : "#ac806391");
+    context.globalAlpha = 1;
     for (let i=1;i<slots;i++) {
       const n=hash(i,j,id+94);
       const [x,y]=point(mix(start,end,(i+n*.42)/slots),offset+(n-.5)*.048);
@@ -149,7 +163,7 @@ function cropRows(context, field, frozen, growth, wind) {
   context.globalAlpha=alpha;
   for (const [index,{x,y,n}] of clusters.entries()) {
     const stamp=stalkCluster(crop,stage,Math.floor(n*8));
-    const scale=.87+n*.26;
+    const scale=.81+n*.38;
     const heightScale=scale*stretch*.5;
     if (wind && !stubble && index%stride===0) {
       moving.push({x,y,stamp,scale,heightScale,alpha});
@@ -162,6 +176,7 @@ function cropRows(context, field, frozen, growth, wind) {
 }
 
 export function makeFieldSurface(field, frozen, soil, terrain, waterways, season, lod, growth, wind) {
+  soil = variedSoil(soil,field,frozen);
   const points=fieldCorners(field);
   const xs=points.map(point=>point[0]),ys=points.map(point=>point[1]);
   const left=Math.floor(Math.min(...xs))-14, top=Math.floor(Math.min(...ys))-25;
@@ -219,3 +234,4 @@ export function makePlacementObstacles(terrain, waterways, roads) {
     return "";
   };
 }
+

@@ -1,6 +1,7 @@
 import { Biome } from "../config.js";
 import { clamp, hash, perlin } from "../math.js";
 import { unproject } from "../world/grid.js";
+import { groundCoverBiome } from "./landscape-material.js";
 import { groundKind, soilAt, wearAt } from "./ground-variation.js";
 
 const BASE_COLORS = {
@@ -97,7 +98,10 @@ export function makeGrassPainter(terrain, shoreline, waterways) {
         const [u, v] = unproject(x, y);
         const index = terrain.index(Math.floor(u), Math.floor(v));
         if (!terrain.land[index] || terrain.estuary[index] || terrain.lake[index]) continue;
-        const biome = terrain.biomeAt(Math.floor(u), Math.floor(v));
+        // Scatter a mixture of adjacent grass-cover materials rather than
+        // swapping whole brushes at the square biome boundary. Actual land
+        // and water checks above and below still use the original location.
+        const biome = groundCoverBiome(terrain,u,v,hash(i,j,214),hash(i,j,215));
         let type = MATERIALS[biome];
         if (season === "summer" && biome === Biome.CHALK_DOWNS) type = "dry";
         else if (season === "summer" && (type === "meadow" || type === "grass")) type = "lush";
@@ -134,3 +138,4 @@ export function makeGrassPainter(terrain, shoreline, waterways) {
     return moving;
   };
 }
+
