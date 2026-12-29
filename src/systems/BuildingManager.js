@@ -255,8 +255,12 @@ export function constructionPhase(site) {
 export function productionStatus(building, sources=[]){
   if(building.construction)return "Under construction";
   if(isHarbourStructure(building.type)){
-    const berths=building.berths?.filter(b=>b.ready && b.passage!==null && !b.occupant).length??0;
-    if(!berths && building.berths?.length)return "No free berth with a charted passage";
+    const ready=building.berths?.filter(b=>b.ready)??[];
+    const charted=ready.filter(b=>b.passage!==null);
+    const berths=charted.filter(b=>!b.occupant).length;
+    if(!berths && charted.length)return "Open · All charted berths in use";
+    if(ready.length && !charted.length)return "No charted passage";
+    if(!ready.length && building.berths?.length)return "Berth under construction";
     if(berths)return `Open · ${berths} berth${berths===1?"":"s"} ready for shipping`;
     return building.type===QUAY?"Open · Line up three quays beside open water to form a berth":"Open · No clear water alongside for a berth";
   }
@@ -584,7 +588,7 @@ export class BuildingManager extends EventTarget {
     // With no configured targets retain the original fast path.
     let budgets;
     for (const village of population?.villages ?? []) {
-      unload(village, tick, BUILDINGS);
+      if (unload(village, tick, BUILDINGS)) this.dispatchEvent(new Event("appearancechange"));
       const room=stockRoom(village);
       if (!room) continue;
       budgets??=new Map();

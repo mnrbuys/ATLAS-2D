@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BuildingManager, BUILDINGS } from "../src/systems/BuildingManager.js";
+import { BuildingManager, BUILDINGS, productionStatus } from "../src/systems/BuildingManager.js";
 import { QUAY, vesselsFor } from "../src/systems/harbour.js";
 import { makeWaterProbe } from "../src/world/navigable-water.js";
 import { exportStock, quote, sail, unload } from "../src/systems/Shipping.js";
@@ -137,6 +137,28 @@ test("harbour inspector restricts foreign destinations and dispatches the displa
   assert.equal(stock.Logs,92);
   assert.match(el("fleet").textContent,/Outbound/);
   assert.ok(el("charter").hidden);
+  assert.match(el("fleet").textContent,/8 Logs aboard → 8 Wheat Grain/);
+  manager.advance(6);
+  update(decks[0]);
+  el("boat").value = "merchant-ship";
+  el("charter").dispatchEvent(new Event("input"));
+  el("market").value = "normandy";
+  el("charter").dispatchEvent(new Event("input"));
+  el("buy").value = "Salt";
+  el("charter").dispatchEvent(new Event("input"));
+  el("sail").dispatchEvent(new Event("click"));
+  manager.advance(13);
+  update(decks[0]);
+  assert.match(el("fleet").textContent,/Outbound at sea.*\n80 Logs aboard → 80 Salt/);
+  manager.advance(17);
+  update(decks[0]);
+  assert.match(el("fleet").textContent,/Returning at sea.*\n80 Salt aboard/);
+  manager.advance(23);
+  update(decks[0]);
+  assert.doesNotMatch(el("fleet").textContent,/at sea/);
+  manager.advance(24);
+  update(decks[0]);
+  assert.match(el("fleet").textContent,/Last delivery · 80 Salt from Normandy/);
 });
 
 test("a sea crossing leaves the map and reappears on the return approach", t => {
@@ -173,4 +195,45 @@ test("coastal depths and charted lake outlets constrain the approach",()=>{
   assert.equal(probe(0,0),1);
   assert.equal(probe.passage(0,0),"Test");
   assert.deepEqual(probe.course([0,0]).at(-1),[8,0]);
+});
+
+test("returning cargo releases the amber berth marker only after the last unit lands",()=>{
+  const {manager, village, berth, decks, stock} = port();
+  let changes = 0;
+  manager.addEventListener("appearancechange",()=>changes++);
+  assert.ok(sail(village,berth,order,0));
+  assert.match(productionStatus(decks[0]),/berths in use/);
+  stock.Bread = 25;
+  manager.advance(6);
+  assert.equal(changes,0);
+  assert.equal(berth.occupant,order.kind);
+  assert.equal(stock.Barley,3);
+  stock.Bread -= 5;
+  manager.advance(7);
+  manager.advance(8);
+  assert.equal(changes,1);
+  assert.equal(berth.occupant,null);
+  assert.match(productionStatus(decks[0]),/1 berth ready/);
+});
+
+test("a waiting ship lies parallel to the jetty without a wake or a raised sail", t=>{
+  const {village,berth,probe} = port();
+  assert.ok(sail(village,berth,overseas,0));
+  const angles=[], wakes=[];
+  const context = new Proxy({
+    rotate(angle){angles.push(angle);},
+    quadraticCurveTo(){wakes.push(true);}
+  },{get:(obj,k)=>obj[k] ?? (()=>{})});
+  globalThis.document = {createElement:()=>({
+    style:{}, setAttribute(){}, getContext:()=>context, remove(){}
+  })};
+  t.after(()=>delete globalThis.document);
+  const draw = makeBoatLayer({append(){}},probe);
+  const camera = {zoom:4,width:800,height:600,screenAt:()=>[400,200]};
+  draw([village],camera,17.9);
+  assert.ok(wakes.length);
+  wakes.length=0;
+  draw([village],camera,18);
+  assert.equal(wakes.length,0);
+  assert.equal(angles.at(-1),Math.atan2(16,32));
 });
