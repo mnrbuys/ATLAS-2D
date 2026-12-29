@@ -9,6 +9,7 @@ import { gardenRoute, resumeGardenRoute } from "./garden-gate-route.js";
 import { isChild } from "../systems/Villagers.js";
 import { project, unproject } from "../world/grid.js";
 import { foliageDepth } from "./depth-foliage.js";
+import { cartPose, paintCart } from "./cart-art.js";
 import { PEASANT_HEIGHT, paintWalker, peasantLOD, villagerClothing, walkerAction, walkerFrame, walkingAction } from "./peasant-art.js";
 
 const ERRAND_SPEED=2, ERRAND_SPREAD=.75;
@@ -48,7 +49,7 @@ function positionOnPath(path,distance){
 export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=new TextureBudget()){
   const visible=new Set();
   let bounds, painted=false;
-  const figures=new Map(),textures=new TextureCache(memory,768);let lastTick=null,revision=findPath.revision;
+  const figures=new Map(),textures=new TextureCache(memory,768),carts=new TextureCache(memory,192);let lastTick=null,revision=findPath.revision;
   function updateTexture(state,p,frame,lod,action){
     const female=p.female??(p.gender==='Female'),colour=((p.key%6)+6)%6,style=lod>=2?villagerClothing(p):'villager';
     const key=[female,colour,frame,lod,action,style].join('/');
@@ -58,7 +59,36 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     state.sprite.texture=item.texture;
     state.textureKey=key;
   }
+  function discardCart(state){
+    if(!state.cart)return;
+    memory.release(state.cart.sprite.texture);
+    state.cart.sprite.destroy();state.cart=null;
+  }
+  function updateCart(state,task,village,lod,reduced,zoom){
+    const pose=lod>=2?cartPose(task,reduced):null;
+    if(!pose){discardCart(state);return false;}
+    const {cargo,heading,frame,at}=pose;
+    const key=[cargo,heading,frame,lod].join('/');
+    if(!state.cart)state.cart={sprite:layer.addChild(new pixi.Sprite())};
+    const cart=state.cart,sprite=cart.sprite;
+    if(cart.key!==key){
+      const item=carts.acquire(key,()=>{
+        const {canvas,left,top,width,height}=paintCart(cargo,heading,frame,lod);
+        return {texture:pixi.Texture.from(canvas,true),left,top,width,height};
+      });
+      if(cart.key)memory.release(sprite.texture);
+      sprite.texture=item.texture;cart.key=key;
+      sprite.anchor.set(-item.left/item.width,-item.top/item.height);
+      sprite.scale.set(item.width/sprite.texture.width,item.height/sprite.texture.height);
+    }
+    const depth=foliageDepth(...at,village.sites);
+    sprite.zIndex=walkerDepth?walkerDepth(...at,depth):depth;
+    sprite.position.set(...(findPath.bridgeDisplay?findPath.bridgeDisplay(...at):at));
+    sprite.alpha=Math.min(1,(zoom-DETAIL_THRESHOLD)*2);sprite.visible=sprite.renderable=true;
+    return true;
+  }
   function discard(state){
+    discardCart(state);
     if(state.textureKey)memory.release(state.sprite.texture);
     state.sprite.destroy();
   }
@@ -113,10 +143,10 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
       walk(state,p,village,days,tick);
       if(!village.npc)p.walkPosition=sprite.visible?unproject(sprite.x,sprite.y):state.to;
     }
-    if(!sprite.visible)return;
+    if(!sprite.visible){discardCart(state);return;}
     // Keep route progress and picking state independent of render culling.
     sprite.renderable=inWalkerBounds(sprite.x,sprite.y,bounds);
-    if(!sprite.renderable)return;
+    if(!sprite.renderable){discardCart(state);return;}
     painted=true;
     let depth=foliageDepth(sprite.x,sprite.y,village.sites);
     if(task?.spot?.front&&task.action)depth=Math.max(depth,(task.site.u1+task.site.v1)*100+.001);
@@ -133,7 +163,8 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     if(findPath.bridgeDisplay)sprite.position.set(...findPath.bridgeDisplay(sprite.x,sprite.y));
     const height=PEASANT_HEIGHT*((p.small??isChild(p))?.74:1),lod=peasantLOD(height*zoom);
     const working=state.outdoors&&state.activity&&!task;
-    const action=lod>=2?walkerAction(task,working?state.activity:null):null;
+    const haulingCart=updateCart(state,task,village,lod,reduced,zoom);
+    const action=lod>=2?(haulingCart?"CartPull":walkerAction(task,working?state.activity:null)):null;
     const idle=task?!!task.blocked:state.resting&&!working||state.blocked;
     const frame=walkerFrame(working?tick*12:state.stride*4,lod,reduced,idle,action);
     updateTexture(state,p,frame,lod,action);
@@ -247,7 +278,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     const i=Math.min(Math.floor(state.distance),path.length-1),x=path[i][0],tx=path[i+1]?.[0]??x;
     if(tx!==x)state.left=tx<x;
   }
-  function clear(){for(const state of figures.values())discard(state);figures.clear();visible.clear();pending=false;painted=false;textures.trim();memory.trim();lastTick=null;}
+  function clear(){for(const state of figures.values())discard(state);figures.clear();visible.clear();pending=false;painted=false;textures.trim();carts.trim();memory.trim();lastTick=null;}
   function update(population,camera,tick,moved){
     if(camera.zoom<=DETAIL_THRESHOLD){if(!figures.size)return false;clear();return true;}
     const onlyPlanning=!moved&&tick===lastTick&&revision===findPath.revision;
@@ -289,7 +320,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     let changed=painted||(!onlyPlanning&&previouslyPainted);
     if(onlyPlanning)painted||=previouslyPainted;
     for(const [p,state] of figures)if(!visible.has(p)){discard(state);figures.delete(p);changed=true;}
-    textures.trim();memory.trim();
+    textures.trim();carts.trim();memory.trim();
     return changed;
   }
   function pick(camera,x,y){

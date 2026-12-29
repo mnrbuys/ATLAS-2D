@@ -38,7 +38,7 @@ export function walkerAction(task, gardenAction=null) {
   if(task.action==="Carrying"||task.action?.startsWith("Carrying "))return "Carrying";
   return WORK_ACTIONS.has(task.action)?task.action:null;
 }
-export const walkingAction=action=>!action||action==="Carrying"||action==="Carcass";
+export const walkingAction=action=>!action||action==="Carrying"||action==="Carcass"||action==="CartPull";
 export function walkerFrame(phase,lod,reduced,idle,action) {
   if(lod<2)return -1;
   if(reduced||idle)return walkingAction(action)?-1:2;
@@ -107,8 +107,9 @@ export function paintPeasant(female,colour,frame=-1,lod=3,action=null,style="vil
   }
   const shoulder=at([20,16.5]),farShoulder=at([11,16]);
   let hand=[17-step*5.2,26- Math.max(0,-step)*1.5+bob],farHand=[10+step*4,26+bob];
-  if(working||carrying){
-    if(action==="Hammering"){hand=[25+8*swing,15+11*swing];farHand=[21,28];}
+  if(working||carrying||action==="CartPull"){
+    if(action==="CartPull"){hand=[9,27+bob];farHand=[13,27+bob];}
+    else if(action==="Hammering"){hand=[25+8*swing,15+11*swing];farHand=[21,28];}
     else if(action==="Plowing"){hand=[29+3*swing,24];farHand=[26+3*swing,23];}
     else if(action==="Sowing"||action==="GardenSowing"){hand=[24+15*swing,27-12*swing];farHand=[21,29];}
     else if(action==="Harvesting"){hand=[25+10*swing,24+10*swing];farHand=[25+6*swing,33];}

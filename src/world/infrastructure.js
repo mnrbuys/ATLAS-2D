@@ -14,7 +14,13 @@ export function configureInfrastructure(terrain, shoreline, waterways, roads, fi
       && (terrain.coast[index] > 24 || shoreline.sampleWorld(x, y, coast).distance >= 0)
       && ((!terrain.pond[index] && terrain.lakeDistance[index] > 25) || shoreline.freshwaterWorld(x, y) >= 0));
   };
-  const roadLayer = makeRoadPainter(roads, waterways, landAt);
+  const roadLayer = makeRoadPainter(roads, waterways, landAt, (x,y)=>{
+    // Sparse physical-looking verge props may never overlap an existing
+    // building, a designated field or a gate approach.
+    const [u,v]=unproject(x,y),half=PLACEMENT_CELL_SIZE*.30;
+    const probe={u0:u-half,v0:v-half,u1:u+half,v1:v+half};
+    return !buildingManager.overlaps(probe)&&!fieldManager.overlapsRect(probe);
+  });
   const landObstacles = makePlacementObstacles(terrain, waterways, roadLayer);
   roadManager.configure({prepare:roadLayer.prepare, pick:roadLayer.pick, existing:roadLayer.existing, waterways, landAt, obstacle(u,v,size) {
     const cell = {u0:u,v0:v,u1:u+size,v1:v+size};
@@ -45,3 +51,4 @@ export function configureInfrastructure(terrain, shoreline, waterways, roads, fi
   fieldManager.setObstacles(landObstacles);
   return { landAt, roadLayer, landObstacles };
 }
+

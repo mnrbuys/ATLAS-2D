@@ -77,11 +77,11 @@ export class ChunkManager {
         paintGround(context, bounds, step, season, tier === 2, worn);
         const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, this.grassCleared, worn) : [];
         if (season === "spring") paintSpringFlowers(context, bounds, terrain, waterways, tier, cleared);
-        if (showRoads) roadLayer.paint(context, bounds, false, tier);
+        if (showRoads) roadLayer.paint(context, bounds, false, tier, season);
         rapids.paint(context, bounds, tier);
         waterways.paint(context, bounds, tier, grass, this.grassCleared);
         paintShoreDetails(context, bounds, shoreline, waterways, tier, grass, this.grassCleared);
-        if (showRoads) roadLayer.paint(context, bounds, true, tier);
+        if (showRoads) roadLayer.paint(context, bounds, true, tier, season);
         const nearChunk = ([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65;
         const fields = fieldManager.fields.flatMap(field => {
           const box = fieldGroundBounds(field);

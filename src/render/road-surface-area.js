@@ -54,7 +54,7 @@ function triangle(path,a,b,c){
   path.moveTo(...a);path.lineTo(...b);path.lineTo(...c);path.closePath();
 }
 
-export function paintRoadSurfaceAreas(ctx,segments,surface,tier,baseColor){
+export function paintRoadSurfaceAreas(ctx,segments,surface,tier,baseColor,season){
   const covered=occupiedCells(segments),areas=new Map(),step=PLACEMENT_CELL_SIZE;
   // An edge-connected 2 × 2 road patch is wide enough to use a common bed.
   // Do not fill empty cells inside a road loop or across a grass median.
@@ -64,7 +64,7 @@ export function paintRoadSurfaceAreas(ctx,segments,surface,tier,baseColor){
     if(!covered.has(right)||!covered.has(lower)||!covered.has(diagonal))continue;
     for(const member of [id,right,lower,diagonal])areas.set(member,covered.get(member));
   }
-  if(!areas.size)return;
+  if(!areas.size)return areas;
   const bevels=diagonalVerges(areas,covered);
   const area=new Path2D(),verge=new Path2D(),tips=new Map();
   const edge=(a,b)=>{verge.moveTo(...a);verge.lineTo(...b);};
@@ -104,7 +104,9 @@ export function paintRoadSurfaceAreas(ctx,segments,surface,tier,baseColor){
   ctx.save();
   ctx.strokeStyle=baseColor;
   ctx.globalAlpha=.42;ctx.lineWidth=1.2;ctx.stroke(verge);ctx.globalAlpha=1;
-  ctx.fillStyle=tier===2?roadSurfacePattern(ctx,surface):baseColor;
+  ctx.fillStyle=tier===2?roadSurfacePattern(ctx,surface,season):baseColor;
   ctx.fill(area);
   ctx.restore();
+  return areas;
 }
+

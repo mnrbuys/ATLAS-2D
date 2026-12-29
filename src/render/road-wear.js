@@ -1,5 +1,6 @@
 import { clamp, hash, mix } from '../math.js';
 import { Road } from '../world/roads.js';
+import { wheelTrackProfile } from './road-dressing.js';
 
 // Step 2 road dressing. Everything stays inside the road's own one-cell
 // corridor: edges are broken up by letting the surface fall short of the
@@ -26,7 +27,7 @@ function sample({p, q, start = 0, roadSeed = 0, nx = 0, ny = 0}, spacing, salt, 
     const distance = (i + .5 + (hash(roadSeed, i, salt) - .5) * .7) * spacing - start;
     if (distance < 0 || distance >= length) continue;
     draw(p[0] + dx * distance / length, p[1] + dy * distance / length,
-      dx / length, dy / length, nx, ny, i, roadSeed);
+      dx / length, dy / length, nx, ny, i, roadSeed, start + distance);
   }
 }
 
@@ -66,7 +67,7 @@ export function paintRaggedEdges(ctx, segments, surface, width, color, tier, sha
 
 // Tonal wear on the surface: damp hollows, sun-dried stretches, puddles in
 // the ruts, a grassy crown on quiet tracks and moss along paving edges.
-export function paintRoadWear(ctx, segments, surface, width, tier) {
+export function paintRoadWear(ctx, segments, surface, width, tier, season) {
   if (tier === 0 || !segments.length) return;
   const stone = surface === Road.STONE, mud = surface === Road.MUD;
   const damp = new Path2D(), dry = new Path2D();
@@ -86,9 +87,10 @@ export function paintRoadWear(ctx, segments, surface, width, tier) {
     });
     if (tier < 2) continue;
     if (!stone) {
-      sample(segment, mud ? 7.5 : 10.5, 231, (x, y, dx, dy, nx, ny, i, seed) => {
+      sample(segment, mud ? 7.5 : 10.5, 231, (x, y, dx, dy, nx, ny, i, seed, distance) => {
         if (hash(seed, i, 232) > (mud ? .5 : .32)) return;
-        const offset = (hash(seed, i, 233) < .5 ? -1 : 1) * width * .22;
+        const side=hash(seed,i,233)<.5?-1:1;
+        const offset=wheelTrackProfile(surface,seed,distance,side,width).center;
         const along = .45 + hash(seed, i, 234) * .7, across = width * (.09 + hash(seed, i, 235) * .05);
         const px = x + nx * offset, py = y + ny * offset;
         patch(puddles, px, py, dx, dy, along + .14, across + .1);
@@ -97,8 +99,8 @@ export function paintRoadWear(ctx, segments, surface, width, tier) {
         glint.lineTo(px + dx * along * .15 - .1, py + dy * along * .15 - across * .3);
       });
       // A grassy crown survives between the wheel ruts on quieter stretches.
-      sample(segment, .42, 241, (x, y, dx, dy, nx, ny, i, seed) => {
-        if (noise(seed, i * .42, 7, 242) < .5 || hash(seed, i, 243) > .7) return;
+      sample(segment, .74, 241, (x, y, dx, dy, nx, ny, i, seed) => {
+        if (noise(seed, i * .74, 7, 242) < .5 || hash(seed, i, 243) > .7) return;
         const offset = (hash(seed, i, 244) - .5) * width * .14;
         const px = x + nx * offset, py = y + ny * offset;
         const tall = .22 + hash(seed, i, 245) * .3, lean = (hash(seed, i, 246) - .5) * .24;
@@ -106,7 +108,7 @@ export function paintRoadWear(ctx, segments, surface, width, tier) {
         blades.moveTo(px + .12, py); blades.lineTo(px + .12 - lean * .7, py - tall * .75);
       });
     } else {
-      sample(segment, .8, 251, (x, y, dx, dy, nx, ny, i, seed) => {
+      sample(segment, 1.15, 251, (x, y, dx, dy, nx, ny, i, seed) => {
         if (hash(seed, i, 252) > .55) return;
         const side = hash(seed, i, 253) < .5 ? -1 : 1;
         const offset = side * width * (.36 + hash(seed, i, 254) * .1);
@@ -124,10 +126,11 @@ export function paintRoadWear(ctx, segments, surface, width, tier) {
   ctx.fillStyle = stone ? '#d2cdb6' : '#cdb48d'; ctx.fill(dry);
   if (tier === 2) {
     ctx.globalAlpha = .55; ctx.fillStyle = '#3f3122'; ctx.fill(puddles);
-    ctx.globalAlpha = .62; ctx.fillStyle = '#7d8f92'; ctx.fill(water);
+    ctx.globalAlpha = .62; ctx.fillStyle = season==='winter'?'#a9bbb9':'#7d8f92'; ctx.fill(water);
     ctx.globalAlpha = .45; ctx.lineCap = 'round'; ctx.lineWidth = .1; ctx.strokeStyle = '#d8e2df'; ctx.stroke(glint);
     ctx.globalAlpha = .6; ctx.lineWidth = .11; ctx.strokeStyle = '#6a7444'; ctx.stroke(blades);
     ctx.globalAlpha = .38; ctx.fillStyle = '#5e6a3c'; ctx.fill(moss);
   }
   ctx.restore();
 }
+

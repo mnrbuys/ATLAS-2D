@@ -2,8 +2,8 @@ import { hash } from '../math.js';
 import { Road } from '../world/roads.js';
 
 const STONE = ['#85897c', '#a19f8e', '#a8a998', '#b7b19c', '#939688', '#7d8177'];
-const GRAVEL = ['#8e7458', '#aa8b68', '#a78e72', '#c0a183', '#655441', '#756855'];
-const MUD = ['#957756', '#a68960', '#6f5840', '#846448'];
+const GRAVEL = ['#a18c70', '#b4a082', '#a9a18d', '#c1b199', '#797164', '#8a7963'];
+const MUD = ['#927454', '#a2835d', '#6c5643', '#806149'];
 
 // Phase the samples by distance along the road so details continue between
 // short curve segments and across chunk boundaries.
@@ -63,11 +63,8 @@ function pavers(ctx,segments,width) {
 function looseSurface(ctx,segments,width,surface) {
   const mud=surface===Road.MUD,palette=mud?MUD:GRAVEL;
   const faces=palette.map(()=>new Path2D()),shadows=new Path2D();
-  for(const side of [-1,1]){
-    strokeLane(ctx,segments,side*width*.22,width*(mud?.14:.24),mud?'#4e392a57':'#b49b783d');
-  }
   for(const segment of segments)for(let strip=0;strip<3;strip++){
-    sample(segment,mud?.83:.69,strip*.34,191+strip,(x,y,dx,dy,nx,ny,i,seed)=>{
+    sample(segment,mud?1.05:.88,strip*.34,191+strip,(x,y,dx,dy,nx,ny,i,seed)=>{
       const r=hash(seed,i,194+strip),along=hash(seed,i,197+strip);
       const offset=((strip-1)*.295+(r-.5)*.40)*width;
       const size=(mud?.12:.13)+along*(mud?.26:.35);
@@ -88,3 +85,4 @@ export function paintCloseRoadDetail(ctx,segments,surface,width) {
   else looseSurface(ctx,segments,width,surface);
   ctx.restore();
 }
+
