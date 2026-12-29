@@ -33,6 +33,7 @@ import { HARBOUR_TYPES, QUAY, isHarbourStructure } from "./harbour.js";
 import { addBuildingGreenery } from "../render/building-greenery.js";
 import { isPasture, makePastureSurface, pastureGates, pastureRoadRevision } from "../render/pasture-art.js";
 import { addEntrancePath } from "../render/entrance-path.js";
+import { architectureFor, constructionVisualStage, nextConditionTick } from "../render/architecture.js";
 const intersects=([l,t,r,b],[left,top,right,bottom])=>r>=left&&l<=right&&b>=top&&t<=bottom;
 export const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)^Math.imul(Math.round(v0/PLACEMENT_CELL_SIZE),19349663);
 const seeded=type=>['joiners-workshop','quarry','clay-pit','firewood-yard','sawyer-yard','school','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','storehouse','small-storehouse','mason','bloomery','potters-workshop','blacksmith','tavern',...TRADE_TYPES,...HARBOUR_TYPES].includes(type)||isChurch(type);
@@ -102,9 +103,10 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
   preview.addChild(guide,outline,blocked,entranceMarker);world.addChild(selection,layer,preview);
   const animated=new Set(),entries=new Map(),textures=new TextureCache(memory,192);
   const pasturePlans=new WeakMap();
-  let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2,roadRevision=pastureRoadRevision;
+  let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2,roadRevision=pastureRoadRevision,nextWeather=Infinity;
   manager.addEventListener("selection",()=>{dirty=true;});manager.addEventListener("footprintchange",()=>{dirty=true;});
   manager.addEventListener("appearancechange",()=>{dirty=true;});
+  manager.addEventListener("constructionvisualchange",()=>{dirty=true;});
   function gatePlan(rect){
     let plan=pasturePlans.get(rect);
     if(plan?.revision!==pastureRoadRevision){
@@ -140,21 +142,23 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
     // deck) and take no shrubs, which would otherwise land in the water.
     // A quay's deck depends on which neighbours it joins and whether it is wet.
     const harbour=isHarbourStructure(type);
+    const visualStage=harbour?phase:constructionVisualStage(site);
+    const style=architectureFor(site,manager.terrain,manager.tick,previewing);
     const joins=harbour?site.joins??0:'',wet=harbour?site.wet??true:'';
     const seed=stallSeed??(seeded(type)?siteSeed(site):undefined);
     const greenery=isPasture(type)||harbour?null:plantingSeed(site)^((stallSeed??0)&31);
     // The preview and the placed hovel share one site-based appearance, so
     // what you see while rotating is exactly what gets built.
     const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
-    const local={type,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,
+    const local={type,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,architectureStyle:style,
       // Quay planks are laid in world cells so joined quays continue them.
       ...(harbour?{waterDepth,stage:phase,joins,wet,cell:[Math.round(site.u0/PLACEMENT_CELL_SIZE),Math.round(site.v0/PLACEMENT_CELL_SIZE)]}:{})};
     const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
     const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
-    return cached([type,phase,rotation,waterEdge,waterDepth,joins,wet,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
+    return cached([type,visualStage,style.key,rotation,waterEdge,waterDepth,joins,wet,local.u1,local.v1,lod,frozen,variant,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
       // Diagonal sites paint the same model through a 45° ground frame.
       withGroundFrame(diagonal?DIAGONAL_FRAME:null,()=>{
-        if(phase&&!harbour)return paintPlacedBuilding(makeConstructionSurface,local,frozen,lod,phase);
+        if(phase&&!harbour)return paintPlacedBuilding(makeConstructionSurface,local,frozen,lod,visualStage);
         const surface=paintPlacedBuilding(paint,local,frozen,lod,seed??plan?.gates,previewing);
         // Muddy gravel from the door to the footprint edge, ready to meet a road.
         if(!plan&&!NO_PATH.has(type))addEntrancePath(surface,local,siteSeed(site),frozen,lod);
@@ -175,15 +179,16 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
     group.addChild(ink);return {active:{last:-Infinity},wheel,light,ink,effects,phase};
   }
   function sync(site,snow,lod){
-    const phase=constructionPhase(site);
+    const phase=isHarbourStructure(site.type)?constructionPhase(site):constructionVisualStage(site);
+    const style=architectureFor(site,manager.terrain,manager.tick);
     const plan=isPasture(site.type)?gatePlan(site):undefined;
     const assetFor=frozen=>buildingAsset(site,lod,frozen,plan);
     let entry=entries.get(site);
     // Repaint a quay when a neighbour is added or removed beside it.
-    if(entry?.lod!==lod||entry.phase!==phase||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy||entry.joins!==site.joins){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
+    if(entry?.lod!==lod||entry.phase!==phase||entry.style!==style.key||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy||entry.joins!==site.joins){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
       group.zIndex=depth(site)*100;
       group.position.set(...project(...buildingOrigin(site)));layer.addChild(group);
-      entry={asset,group,phase,sprite:add(asset,group),lod,gateKey:plan?.key,stallCanopy:site.stallCanopy,joins:site.joins};entries.set(site,entry);}
+      entry={asset,group,phase,style:style.key,sprite:add(asset,group),lod,gateKey:plan?.key,stallCanopy:site.stallCanopy,joins:site.joins};entries.set(site,entry);}
     if(snow>0){if(!entry.snow){const asset=assetFor(true),sprite=add(asset,entry.group);
       if(entry.effect)entry.group.setChildIndex(sprite,entry.group.getChildIndex(entry.sprite)+1);entry.snow={asset,sprite};}
       entry.snow.sprite.alpha=snow;
@@ -235,11 +240,12 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
   }
   return {
     visibleCount:()=>entries.size,
-    changed(placement){const changed=dirty||previousPlacement!==placement||roadRevision!==pastureRoadRevision;dirty=false;previousPlacement=placement;roadRevision=pastureRoadRevision;return changed;},
+    changed(placement){const changed=dirty||previousPlacement!==placement||roadRevision!==pastureRoadRevision||manager.tick>=nextWeather;dirty=false;previousPlacement=placement;roadRevision=pastureRoadRevision;return changed;},
     draw(camera,snow,placement){
       const lod=buildingLOD(camera.zoom,currentLOD);currentLOD=lod;
       const bounds=camera.bounds(),visible=new Set();
-      for(const building of manager.buildings){if(!intersects(placedArtBounds(building),bounds))continue;visible.add(building);sync(building,snow,lod);}
+      nextWeather=Infinity;
+      for(const building of manager.buildings){if(!intersects(placedArtBounds(building),bounds))continue;visible.add(building);sync(building,snow,lod);nextWeather=Math.min(nextWeather,nextConditionTick(building,manager.tick));}
       for(const [site,entry] of entries){if(visible.has(site))continue;remove(entry);entries.delete(site);}
       const chosen=visible.has(manager.selected)?manager.selected:null;
       drawFootprint(selection,chosen,0xffd263,.15,2/camera.zoom);
@@ -285,3 +291,4 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
       const building=manager.buildingAt(u,v);return entries.has(building)?building:null;},
   };
 }
+

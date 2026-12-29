@@ -1,10 +1,11 @@
 import { schoolHall, schoolOpenings } from "./school-art.js";
 import { hash } from "../math.js";
+import { architectureStyle, materialHex } from "./architecture.js";
 import { buildingBounds, structureSurface } from "./building-art.js";
 import { castShadow } from "./building-shadow.js";
 import { roundWindow, tower, uprights } from "./parish-church-art.js";
 import { fisheryTurn } from "./fishery-art.js";
-import { mix, up, poly, line, oval, shadow, layout, box, walls, gabled, door, windowOpening, barrel } from "./brewing-art.js";
+import { mix, up, poly, line, oval, shadow, layout, box, walls, gabled, roofFace, door, windowOpening, barrel } from "./brewing-art.js";
 
 // Normalised rectangles in the same rotating frame as the finished painters.
 // Heights are measured from ground level, including raised floors.
@@ -12,6 +13,9 @@ const hall = (rect,h,rise,options={}) => ({rect,h,rise,...options});
 const workshop = hall([.08,.09,.88,.64],5.6,4.6);
 const plans = {
   "builders-workshop":[workshop],
+  "carpenters-workshop":[hall([.13,.12,.87,.76],5.1,3.65,{plinth:.64})],
+  "joiners-workshop":[hall([.18,.18,.82,.82],5.85,5.85)],
+  "firewood-yard":[hall([.37,.09,.89,.45],3.55,2.15,{open:true})],
   school:[schoolHall],
   tavern:[hall([.08,.06,.92,.46],8,5,{plinth:3.3})],
   farmhouse:[hall([.08,.1,.7,.8],7,5.6,{alongT:true,entry:1,doorAt:.38}),hall([.7,.47,.88,.78],3.7,1.5)],
@@ -69,11 +73,11 @@ function timber(c,a,b,w=.52) {
   line(c,up(a,w*.17),up(b,w*.17),"#b58450",w*.5);
 }
 
-function stock(c,L,lod,frozen) {
+function stock(c,L,lod,frozen,stage=2) {
   const {quad,turn,point} = L;
   const pile = point(.72,.87);
   shadow(c,pile,3.1,1.25);
-  for (let i=0;i<(lod===2?1:4);i++) {
+  for (let i=0;i<(lod===2?1:stage>=6?2:4);i++) {
     const h = lod===2 ? 1.4 : .4;
     box(c,quad(.53,.78,.93-i*.015,.94),i*h,h-.03,turn,
       ["#a47b4f","#755033",frozen ? "#d2d8d7" : "#d0a46c"]);
@@ -84,31 +88,43 @@ function stock(c,L,lod,frozen) {
       line(c,a,up(a,1.6),"#503e2c",.22);
       line(c,up(a,1.6),up(b,1.6),"#503e2c",.22);
     }
-    for(let i=0;i<5;i++) {
+    for(let i=0;i<(stage>=5?3:5);i++) {
       const x=.07+(i%3)*.105, y=.78+Math.floor(i/3)*.09;
       box(c,quad(x,y,x+.1,y+.085),0,.55+i%2*.4,turn,["#776f61","#9b917d","#c9bda6"]);
     }
   }
 }
 
-function foundation(c,g,turn,phase,lod,frozen) {
-  const centre = mix(g[0],g[2],.5);
+function foundation(c,g,turn,stage,lod,frozen) {
+  const centre = mix(g[0],g[2],.5), profile=architectureStyle();
   const outer = g.map(p=>mix(centre,p,1.12));
   poly(c,outer,frozen ? "#b5b9b3" : "#765d41");
-  const h = phase===1 ? .52 : .85;
-  const top = box(c,g,0,h,turn,["#665d51","#948472",frozen ? "#dddfd7" : "#b7aa91"]);
-  poly(c,top.map(q=>mix(up(centre,h),q,.78)),phase===1 ? "#85684c" : "#987957");
-  for(let i=0;i<4;i++) {
+  if(stage===1) {
+    // Excavated strips, layout strings, setting-out pegs and a few loose
+    // rubble stones make this recognisably a site, not an intact slab.
+    const inside=g.map(p=>mix(centre,p,.77));
+    for(let i=0;i<4;i++) {
+      const j=(i+1)%4, a=g[i],b=g[j];
+      poly(c,[a,b,inside[j],inside[i]],"#49382c");
+      line(c,mix(a,inside[i],.45),mix(b,inside[j],.45),"#ae9470",.22);
+      if(lod<2)for(let k=0;k<6;k++){
+        const t=(k+.3+hash(i,k,941)*.4)/6,p=mix(mix(a,b,t),mix(inside[i],inside[j],t),.5);
+        oval(c,p,.20+hash(i,k,942)*.26,.18,materialHex("#a09582",profile.stone));
+      }
+      timber(c,outer[i],up(outer[i],1.9),.35);
+      line(c,up(outer[i],1.4),up(outer[j],1.4),"#f0d9a3",.14);
+    }
+    return;
+  }
+  const h=stage===2?.56:.85;
+  const top = box(c,g,0,h,turn,["#665d51","#948472",frozen?"#dddfd7":"#b7aa91"].map((col,i)=>frozen&&i===2?col:materialHex(col,profile.stone)));
+  poly(c,top.map(q=>mix(up(centre,h),q,.78)),stage===2?"#85684c":"#987957");
+  if(lod<2)for(let i=0;i<4;i++){
     const a=top[i],b=top[(i+1)%4];
-    if(lod<2) for(let k=1;k<7;k++){
+    for(let k=1;k<7;k++){
       const q=mix(a,b,k/7);
       line(c,q,mix(q,up(centre,h),.12),"#5c4e3b95",.15);
     }
-    if(phase!==1) continue;
-    const p=outer[i];
-    timber(c,p,up(p,1.9),.35);
-    line(c,up(p,1.4),up(outer[(i+1)%4],1.4),"#f0d9a3",.14);
-    if(lod<2) oval(c,up(p,1.9),.22,.15,"#d9bc87");
   }
 }
 
@@ -131,6 +147,7 @@ function frame(c,g,h,base,lod,open) {
 // Build the corners higher than the centre. Individual courses stop at
 // different stones, leaving a stepped edge and a visible cap on each run.
 function risingStone(c,g,h,turn,lod,frozen) {
+  const {stone}=architectureStyle();
   for(const side of [0,3,1,2]) {
     const i=(side-turn+4)%4,a=g[i],b=g[(i+1)%4];
     const at=(t,z)=>up(mix(a,b,t),z);
@@ -145,7 +162,7 @@ function risingStone(c,g,h,turn,lod,frozen) {
       for(let k=0;k<n;k++) {
         const bottom=.64+k*step, top=bottom+step;
         poly(c,[at(l,bottom),at(r,bottom),at(r,top),at(l,top)],
-          shade ? ((j+k)%3 ? "#807669" : "#726959") : ((j+k)%3 ? "#b3a58d" : "#a59881"));
+          materialHex(shade ? ((j+k)%3 ? "#807669" : "#726959") : ((j+k)%3 ? "#b3a58d" : "#a59881"),stone));
         if(lod===0) {
           line(c,at(l,top),at(r,top),"#40382888",.13);
           line(c,at(l,bottom),at(l,top),"#40382866",.13);
@@ -157,7 +174,7 @@ function risingStone(c,g,h,turn,lod,frozen) {
   }
 }
 
-function roofFrame(c,e,o,lod,frozen) {
+function roofFrame(c,e,o,lod,frozen,covered=false) {
   // Pair the rafters across the ridge. Leave the daylight between them
   // clear until the roofer finishes the roof.
   const [a,b,d,f]=o.alongT ? [e[0],e[3],e[2],e[1]] : e;
@@ -182,6 +199,22 @@ function roofFrame(c,e,o,lod,frozen) {
   }
   timber(c,peak(hip),peak(1-hip),.66);
   if(frozen) line(c,up(peak(hip),.2),up(peak(1-hip),.2),"#e1e9e7",.3);
+  if(covered){
+    // Part of the roof gets laid from the rear; the remainder still shows
+    // the rafters. Use exactly the ridge geometry of the open frame.
+    const faces=[[a,b,peak(1-hip),peak(hip)],[f,d,peak(1-hip),peak(hip)]];
+    faces.sort((p,q)=>p[0][1]+p[1][1]-q[0][1]-q[1][1]);
+    for(const [i,[p,q,r,s]] of faces.entries()){
+      const fraction=i===0?.74:.48;
+      const partial=[p,mix(p,q,fraction),mix(s,r,fraction),s];
+      roofFace(c,partial,mix(p,q,.5)[0]<mix(s,r,.5)[0],frozen,lod,489+i,o.roofKind??"thatch");
+      if(lod<2)timber(c,partial[1],partial[2],.29);
+    }
+    if(hip){
+      const face=[a,f,peak(hip),peak(hip)];
+      roofFace(c,face,mix(a,f,.5)[0]<peak(hip)[0],frozen,lod,490,o.roofKind??"thatch");
+    }
+  }
 }
 
 function ladder(c,g,turn,h) {
@@ -196,19 +229,45 @@ function ladder(c,g,turn,h) {
   }
 }
 
-function drawPart(c,L,o,phase,lod,frozen) {
+// A single lashed scaffold platform on the visible face. Model-space
+// offsets are small; the existing surface bounds and footprint stay fixed.
+function scaffold(c,g,turn,h,lod) {
+  if(lod===2||h<3)return;
+  const i=(5-turn+4)%4,j=(i+1)%4,centre=mix(g[0],g[2],.5);
+  const a=mix(centre,mix(g[i],g[j],.18),1.12),b=mix(centre,mix(g[i],g[j],.82),1.12);
+  const z=Math.min(h*.62,7.5);
+  for(const foot of [a,b]){
+    timber(c,foot,up(foot,z+.7),.39);
+    oval(c,up(foot,z+.22),.16,.09,"#d3b77b");
+  }
+  timber(c,up(a,z),up(b,z),.7);
+  timber(c,up(a,z+.10),up(b,z+.10),.28);
+  timber(c,up(a,.4),up(b,z-.12),.29);
+  if(lod===0)for(const p of [a,b])line(c,up(p,z+.29),up(p,z-.29),"#d1bd94",.15);
+}
+
+function drawPart(c,L,o,stage,lod,frozen) {
   const {turn}=L, g=L.quad(...o.rect);
   const {h,rise,lift=0,stone,open,boards,plinth=.8}=o;
-  foundation(c,g,turn,phase,lod,frozen);
-  if(phase===1) return;
+  foundation(c,g,turn,stage,lod,frozen);
+  if(stage<=2) return;
   if(lift) {
     frame(c,g,lift,0,lod,true);
     box(c,g,lift-.48,.48,turn,["#453125","#775534","#916c44"]);
   }
-  if(phase===2 || open) {
-    if(stone) risingStone(c,g,h,turn,lod,frozen);
-    else frame(c,g,h,lift || .8,lod,open);
-    if(phase===2) return;
+  if(stage<=4 || open) {
+    const partial=stage===3?Math.max(lift+.7,h*.58):h;
+    if(stone) risingStone(c,g,partial,turn,lod,frozen);
+    else frame(c,g,partial,lift || .8,lod,open);
+    if(stage===4&&!stone&&!open){
+      // Wattle woven into one lower bay; the remaining frame stays open.
+      const i=(6-turn)%4, j=(i+1)%4, p=(s,z)=>up(mix(g[i],g[j],s),z);
+      const low=lift||.85, high=low+(h-low)*.57;
+      poly(c,[p(.02,low),p(.39,low),p(.39,high),p(.02,high)],"#b49b71");
+      if(lod<2)for(let k=1;k<8;k++)line(c,p(.02,low+(high-low)*k/8),p(.39,low+(high-low)*k/8),"#69533a88",.18);
+    }
+    if(stage===4)scaffold(c,g,turn,h,lod);
+    if(stage<=4) return;
   }
   const e=g.map(q=>up(q,h));
   if(o.tower) {
@@ -234,7 +293,7 @@ function drawPart(c,L,o,phase,lod,frozen) {
       seed:23,lod,
       paintUpper:boards ? (ctx,p,options)=>uprights(ctx,p,{...options,
         len:Math.hypot(p(1,0)[0]-p(0,0)[0],p(1,0)[1]-p(0,0)[1])}) : undefined,
-      openings:o===schoolHall ? schoolOpenings(c,lod) : (i,p,lit)=>{
+      openings:o.school ? schoolOpenings(c,lod) : (i,p,lit)=>{
         if(o.church) {
           const panes=i%2 ? (o.chancel ? [.5] : [.2,.5,.8]) : o.chancel && i===2 ? [.5] : [];
           for(const s of panes) roundWindow(c,p,s,o.chancel ? .045 : .026,3,stone ? 2.4 : 1.2,lit,lod);
@@ -242,15 +301,16 @@ function drawPart(c,L,o,phase,lod,frozen) {
         else if(h-lift>3) windowOpening(c,p,.52,.09,1.85,1.4,lit,lod);
       }});
   }
-  roofFrame(c,e,o,lod,frozen);
+  roofFrame(c,e,o,lod,frozen,stage===6);
   if(lod<2 && !open && h>3) ladder(c,g,turn,Math.min(h,10));
+  if(!open&&stage>=5)scaffold(c,g,turn,h,lod);
 }
 
 // Ponds, open pits and furnaces have no roof to frame.
 function earthworks(c,L,type,phase,lod,frozen) {
   const {quad,point}=L, pond=type==="fish-pond";
   if(type==="bloomery") {
-    foundation(c,quad(.31,.23,.69,.61),L.turn,phase,lod,frozen);
+    foundation(c,quad(.31,.23,.69,.61),L.turn,phase*2,lod,frozen);
     if(phase>1) {
       const base=point(.5,.42);
       for(let i=0;i<(phase===2 ? 5 : 9);i++) {
@@ -293,19 +353,21 @@ function yard(c,L,frozen,lod) {
   }
 }
 
-export function makeConstructionSurface(building,frozen,lod,phase) {
+export function makeConstructionSurface(building,frozen,lod,stage) {
+  const phase=Math.ceil(stage/2);
   const L=layout(building.type==="fishery" ? {...building,rotation:fisheryTurn(building)} : building);
-  const blocks=parts(building);
+  const roofKind=(building.type.endsWith("-church")&&building.type.includes("stone"))||["school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
+  const blocks=parts(building).map(part=>({...part,roofKind,school:part===schoolHall}));
   const surface=structureSurface(buildingBounds(building),c=>{
     yard(c,L,frozen,lod);
     const items=[];
     for(const part of blocks) {
       const g=L.quad(...part.rect);
-      castShadow(c,g,phase===1 ? 1 : part.h*.9);
-      items.push({y:mix(g[0],g[2],.5)[1],draw:()=>drawPart(c,L,part,phase,lod,frozen)});
+      castShadow(c,g,stage<=2?1:stage===3?part.h*.58:part.h*.9);
+      items.push({y:mix(g[0],g[2],.5)[1],draw:()=>drawPart(c,L,part,stage,lod,frozen)});
     }
     if(!blocks.length) earthworks(c,L,building.type,phase,lod,frozen);
-    items.push({y:L.point(.5,.87)[1],draw:()=>stock(c,L,lod,frozen)});
+    items.push({y:L.point(.5,.87)[1],draw:()=>stock(c,L,lod,frozen,stage)});
     for(const item of items.sort((a,b)=>a.y-b.y)) item.draw();
   },[4,2,1][lod]);
   return {...surface,effects:{}};
@@ -345,3 +407,4 @@ export function makeBuildersWorkshopSurface(building,frozen,lod=0) {
   },[4,2,1][lod]);
   return {...surface,effects:{}};
 }
+

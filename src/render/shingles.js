@@ -1,5 +1,6 @@
 import { clamp, hash, mix } from '../math.js';
 import { path, polygon } from './chunk-surface.js';
+import { architectureStyle, tintRGB } from './architecture.js';
 
 // Sun-bleached and damp timber, nominal shingle width, exposure and edge wear.
 // Roof-wide choices use the site seed. Individual slopes get their own grain.
@@ -24,13 +25,14 @@ function stroke(c,a,b,color,width) {
 
 export function shingleStyle(finish, seed) {
   const [dry, aged, width, exposure, wear] = finishes[finish];
-  const age = hash(seed,0,811);
+  const style=architectureStyle();
+  const age = clamp(hash(seed,0,811)*.43+style.condition*.27,0,1);
   return {
-    wood:dry.map((v,i)=>mix(v,aged[i],age)),
+    wood:tintRGB(dry.map((v,i)=>mix(v,aged[i],age)),style.roof),
     width:width*(.73+.26*hash(seed,1,811)),
     exposure:exposure*(1.13+.34*hash(seed,2,811)),
-    wear:wear*(.66+.5*age),
-    damp:hash(seed,3,811),
+    wear:wear*(.48+.65*age),
+    damp:hash(seed,3,811)*.40+style.damp*.60,
   };
 }
 
@@ -40,6 +42,7 @@ export function paintShingles(c,face,{finish='elm',lit,lod=0,seed=0,roofSeed=see
   const [a,b,d,f]=face;
   at ??= (s,t)=>point(point(a,b,s),point(f,d,s),t);
   const {wood,width,exposure,wear,damp}=shingleStyle(finish,roofSeed);
+  const {condition}=architectureStyle();
   const density=modelScale*[1,.63,.34][lod];
   const rows=clamp(Math.round(length(at(.5,0),at(.5,1))*density/exposure),2,[14,8,4][lod]);
   const cols=clamp(Math.round(length(a,b)*density/width),2,[24,13,6][lod]);
@@ -71,7 +74,7 @@ export function paintShingles(c,face,{finish='elm',lit,lod=0,seed=0,roofSeed=see
       const toe=at(mid,(t+u)*.5+chip);
       const left=at(l,t),right=at(r,u);
       const wet=Math.max(0,1-row/rows*2.7-Math.abs(mid-stain)*1.7)*(.45+damp);
-      const repair=rand(5)<.04? .21:0;
+      const repair=condition>0 && (rand(5)<.02+condition*.025 || (condition===2 && Math.abs(mid-stain)<.11 && row>rows*.43 && row<rows*.67)) ? .18:0;
       const gain=1.08+(rand(6)-.5)*(.21+.17*wear)+repair-wet*.23;
       polygon(c,[left,toe,right,at(r,head),at(l,head)],tone(gain,wet));
       // A split face catches the light on one side of the grain.
@@ -101,3 +104,4 @@ export function paintShingles(c,face,{finish='elm',lit,lod=0,seed=0,roofSeed=see
   path(c,Array.from({length:11},(_,i)=>at(i/10,0)));
   c.stroke();
 }
+

@@ -6,6 +6,7 @@ import { snowRoof } from './settlement.js';
 import { castShadow } from './building-shadow.js';
 import { paintFieldstone } from './fieldstone.js';
 import { weatheredRoof, weatheredGabled, solidSpire } from './roof-weathering.js';
+import { architectureStyle, materialHex } from './architecture.js';
 
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const up=([x,y],z)=>[x,y-z];
@@ -35,11 +36,12 @@ function outward(p,center){const m=p(.5,0),dx=m[0]-center[0],dy=m[1]-center[1],l
 function masonry(c,p,z0,z1,lod,seed,k){
   if(lod===2)return;
   const step=lod===0?.85:1.3,cols=lod===0?7:4;
+  const stone=materialHex('#a69a84',architectureStyle().stone);
   for(let z=z0,row=0;z<z1-.05;z+=step,row++){
     const zt=Math.min(z1,z+step);
     if(lod===0)for(let m=0;m<=cols;m++){
       const s0=Math.max(0,(m-(row%2)*.5)/cols),s1=Math.min(1,(m+1-(row%2)*.5)/cols);
-      if(s1-s0>.02)poly(c,[p(s0,z),p(s1,z),p(s1,zt),p(s0,zt)],shade('#a69a84',k*(.86+hash(seed,row*13+m,7)*.24)));
+      if(s1-s0>.02)poly(c,[p(s0,z),p(s1,z),p(s1,zt),p(s0,zt)],shade(stone,k*(.86+hash(seed,row*13+m,7)*.24)));
     }
     line(c,p(0,z),p(1,z),'#55493d90',.18);
     for(let m=1;m<=cols;m++){const s=(m-(row%2)*.5)/cols;if(s>0&&s<1)line(c,p(s,z),p(s,zt),'#55493d70',.15);}
@@ -48,7 +50,7 @@ function masonry(c,p,z0,z1,lod,seed,k){
 function roofFace(c,face,lit,frozen,lod,seed,kind,roofSeed=seed){
   if(kind==='shingles')return weatheredRoof(c,face,{material:kind,lit,frozen,lod,seed,roofSeed});
   const [a,b,d,f]=face;
-  poly(c,face,frozen?(lit?'#e2eaeb':'#b9c6c7'):(lit?'#a08756':'#7b6645'));
+  poly(c,face,frozen?(lit?'#e2eaeb':'#b9c6c7'):materialHex(lit?'#a08756':'#7b6645',architectureStyle().roof));
   if(frozen){if(lod===0)snowRoof(c,a,b,f,d,!lit,seed);}
   else thatchGrain(c,a,b,d,f,seed,lod);
   line(c,a,b,'#5f4b34',.5);
@@ -58,11 +60,12 @@ function pyramid(c,e,peak,frozen,lod,seed,kind){
   for(const i of order){const a=e[i],b=e[(i+1)&3];roofFace(c,[a,b,peak,peak],mix(a,b,.5)[0]<peak[0],frozen,lod,seed+i,kind,seed);}
 }
 function walls(c,{g,e,h,turn,gables=[],ridgeFor,rise=0,plinth=0,upper='plaster',paintUpper,lod,seed,openings}){
+  const style=architectureStyle();
   for(let i=0;i<4;i++){
     if(!visible(i,turn))continue;
     const j=(i+1)&3,lit=((i+turn)&3)===2,k=lit?1.08:.8,p=(s,z)=>up(mix(g[i],g[j],s),z);
     const gable=gables.includes(i),top=s=>h+(gable?2*rise*Math.min(s,1-s):0);
-    const wallColor=upper==='rubble'?'#786e5c':upper==='stone'?'#a89d88':'#cbb995';
+    const wallColor=upper==='rubble'?materialHex('#786e5c',style.stone):upper==='stone'?materialHex('#a89d88',style.stone):style.plaster;
     poly(c,[g[i],g[j],e[j],...(gable?[ridgeFor(i)]:[]),e[i]],shade(wallColor,k));
     if(paintUpper){
       paintUpper(c,p,{base:plinth,h,rise:gable?rise:0,lod,seed:seed+i,lit});
@@ -70,14 +73,30 @@ function walls(c,{g,e,h,turn,gables=[],ridgeFor,rise=0,plinth=0,upper='plaster',
       paintFieldstone(c,p,h,gable?rise:0,seed+i,k,lod);
     }else if(upper==='stone'){
       masonry(c,p,0,h,lod,seed+i,k);
-      for(const s of [.02,.98])line(c,p(s,0),p(s,h),shade('#c9bda5',k),.45);
+      for(const s of [.02,.98])line(c,p(s,0),p(s,h),shade(materialHex('#c9bda5',style.stone),k),.45);
     }else{
       wallGrain(c,p,plinth+.1,top,seed+i,lod,lit);
-      const studs=upper==='studs'?(lod===0?14:lod===1?8:3):(lod<2?4:1);
-      for(let n=0;n<=studs;n++){const s=.02+.96*n/studs;line(c,p(s,plinth),p(s,top(s)-.05),shade('#5a4230',k),n===0||n===studs?.5:.3);}
-      for(const z of [plinth,h*.55,h-.15])if(z>0)line(c,p(0,z),p(1,z),shade('#5a4230',k),.38);
+      const studs=upper==='studs'?(lod===0?14:lod===1?8:3):(lod<2?(style.brace==='paired'?6:style.brace==='sparse'?3:4):1);
+      const beam=shade(style.timber,k),edge=.02;
+      for(let n=0;n<=studs;n++){
+        const s=edge+.96*n/studs, z=top(s)-.05;
+        line(c,p(s,plinth),p(s,z),beam,n===0||n===studs?.5:.33);
+        if(lod===0&&n>0&&n<studs) {
+          line(c,p(s-.008,plinth+.12),p(s-.008,z-.13),'#d0ad765e',.12);
+          if(n%2===0)oval(c,p(s,Math.max(plinth+.14,h*.55)),.09,.08,'#322b25');
+        }
+      }
+      for(const z of [plinth,h*.55,h-.15])if(z>0&&z>plinth-.01)line(c,p(0,z),p(1,z),beam,.38);
+      // Braced corner bays retain the building's existing doors/windows:
+      // their openings are painted afterwards on top of these timbers.
+      if(lod<2&&upper!=='studs'&&h-plinth>1.3&&style.brace!=='sparse'){
+        const m=style.brace==='paired'?.18:.24, upperZ=plinth+(h-plinth)*.52;
+        line(c,p(.025,plinth+.10),p(m,upperZ),beam,.28);
+        line(c,p(.975,plinth+.10),p(1-m,upperZ),beam,.28);
+        if(lod===0&&style.brace==='paired')line(c,p(.03,h-.15),p(m,upperZ),beam,.23);
+      }
     }
-    if(plinth>0){poly(c,[p(0,0),p(1,0),p(1,plinth),p(0,plinth)],shade('#9c917c',k));masonry(c,p,0,plinth,lod,seed+i+9,k);}
+    if(plinth>0){poly(c,[p(0,0),p(1,0),p(1,plinth),p(0,plinth)],shade(materialHex('#9c917c',style.stone),k));masonry(c,p,0,plinth,lod,seed+i+9,k);}
     openings?.(i,p,lit,h);
   }
 }
@@ -101,7 +120,10 @@ function door(c,p,s,w,h,lod){
   arch(c,p,s,w*1.22,0,h+.35,'#6b5139');arch(c,p,s,w,0,h,'#7d5c3f');
   if(lod<2){
     for(const k of [-.5,0,.5])line(c,p(s+k*w,.1),p(s+k*w,h*.82),'#5a4130',.15);
-    for(const z of [h*.25,h*.62])line(c,p(s-w*.9,z),p(s+w*.3,z),'#2f2a26',.24);
+    for(const z of [h*.25,h*.62]){
+      line(c,p(s-w*.9,z),p(s+w*.3,z),'#2f2a26',.24);
+      if(lod===0)oval(c,p(s-w*.72,z),.10,.09,'#a2a29a');
+    }
   }
   if(lod===0)oval(c,p(s+w*.55,h*.45),.13,.11,'#b8a47e');
 }
@@ -112,6 +134,10 @@ function windowOpening(c,p,s,w,z,h,lit,lod,kind){
   if(kind==='louvre')for(let k=1;k<4;k++)line(c,p(s-w*.95,z+h*k/4),p(s+w*.95,z+h*k/4),lit?'#a5825a':'#7e6447',.2);
   else{line(c,p(s,z),p(s,z+h),'#7c6044',.2);poly(c,[p(s+w*1.3,z),p(s+w*2.2,z+.1),p(s+w*2.2,z+h+.1),p(s+w*1.3,z+h)],lit?'#7a5b3d':'#5d4630');}
   line(c,p(s-w*1.35,z-.2),p(s+w*1.35,z-.2),'#a6865d',.26);
+  if(lod===0&&kind!=='louvre'){
+    line(c,p(s+w*1.70,z+.19),p(s+w*1.70,z+h-.04),'#4c392a88',.12);
+    for(const t of [.22,.72])line(c,p(s+w*1.34,z+h*t),p(s+w*1.97,z+h*t),'#393831',.16);
+  }
 }
 function slit(c,p,s,w,z,h){poly(c,[p(s-w,z),p(s+w,z),p(s+w,z+h),p(s-w,z+h)],'#2b2520');}
 function cowl(c,L,cx,cy,ws,wt,z,frozen,lod,seed){
@@ -270,3 +296,4 @@ export function makeBrewhouseSurface(building,frozen,lod=0,seed=0){
 }
 
 export { mix, up, poly, line, oval, shadow, layout, box, roofFace, walls, gabled, door, windowOpening, leanTo, sackPile, barrel, basket };
+

@@ -1,12 +1,15 @@
 import { hash } from '../math.js';
 import { line, oval, poly } from './brewing-art.js';
+import { architectureStyle, materialHex } from './architecture.js';
 
 const sun = ['#8b7454','#78624a','#94795a','#77654f','#826d53','#9b8263'];
 const shade = ['#624f3e','#57483b','#6b5541','#5b4d40','#605244','#735e4a'];
 
 // The face coordinates run along the grain first, across the boards second.
 export function roughBoards(c, at, {lod, seed, lit, count}) {
-  const palette=lit?sun:shade;
+  const {roof,condition,damp}=architectureStyle();
+  const offsets=roof.map((v,i)=>v*.60-condition*(i===0?3:2));
+  const palette=(lit?sun:shade).map(c=>materialHex(c,offsets));
   poly(c,[at(0,0),at(1,0),at(1,1),at(0,1)],palette[1]);
   if(lod===2)return;
   if(lod===1)count=Math.max(3,Math.round(count*.64));
@@ -19,7 +22,7 @@ export function roughBoards(c, at, {lod, seed, lit, count}) {
     poly(c,[at(0,left),at(knot,edge(knot)+bow),at(1,right),at(1,b),at(0,a)],
       palette[Math.floor(hash(seed,i,175)*palette.length)]);
     if(lod===0){
-      for(let j=0;j<4;j++){
+      for(let j=0;j<3;j++){
         const s=hash(seed,i*4+j,176)*.80,end=Math.min(.99,s+.08+hash(seed,i*4+j,177)*.25);
         const offset=(.26+j*.13)/count;
         line(c,at(s,edge(s)+offset),at(end,edge(end)+offset+(j%2?.05:-.05)/count),
@@ -30,6 +33,13 @@ export function roughBoards(c, at, {lod, seed, lit, count}) {
         oval(c,q,.24,.12,lit?'#554333':'#40342a');
         line(c,q,at(Math.min(.98,knot+.20),edge(knot+.2)+.43/count),'#3f332880',.14);
       }
+      if(condition>0&&hash(seed,i,180)<.22+condition*.10){
+        const q=.12+hash(seed,i,181)*.60;
+        line(c,at(q,edge(q)+.68/count),at(Math.min(.98,q+.19),edge(q)+.72/count),
+          damp>.7?"#45543b69":"#4233266b",.15);
+      }
+      // Iron nail heads and end splits anchor individual planks.
+      if(i%3===0)oval(c,at(.065,edge(.065)+.48/count),.10,.08,"#4b4034");
     }
     if(i>0){
       line(c,at(0,left),at(knot,edge(knot)+bow),'#352b248e',.16);
@@ -45,3 +55,4 @@ export function roughWall(c,p,{base=0,h,rise=0,lod,seed,lit}){
   if(rise>0)roughBoards(c,(s,t)=>p(.5+(s-.5)*(1-t),h+t*rise),
     {lod,seed:seed+31,lit,count:Math.ceil(rise/.55)});
 }
+

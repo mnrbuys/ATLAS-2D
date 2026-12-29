@@ -87,6 +87,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
     buildings: own.map(b => ({
       type: b.type, u: b.u0, v: b.v0, rotation: b.rotation, diagonal: Boolean(b.poly),
       completion: b.completion, required: b.construction?.required ?? null,
+      ...(Number.isFinite(b.builtAt)?{builtAt:b.builtAt}:{}),
       inventory: inventories.get(b), progress: b.progress, activeDays: b.activeDays,
       productionPaused: b.productionPaused === true,
       stallCanopy: b.stallCanopy ?? null, stallSeed: b.stallSeed ?? null,
@@ -161,6 +162,7 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
       site.completion = s.completion;
       site.construction.required = s.required;
     }
+    if (Number.isFinite(s.builtAt) && s.builtAt>=0 && s.builtAt<=calendar.tick && !pending) site.builtAt=s.builtAt;
     Object.assign(site, {inventory: clone(s.inventory) ?? {input:{}, output:{}}, progress: s.progress, activeDays: s.activeDays,
       productionPaused: s.productionPaused === true});
     return site;
@@ -211,3 +213,4 @@ export function deleteSave(id, storage = globalThis.localStorage) {
   const saves = listSaves(storage).filter(save => save.id !== id);
   storage.setItem(STORE, JSON.stringify(saves));
 }
+

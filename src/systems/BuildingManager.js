@@ -1,6 +1,7 @@
 import { Biome, WOODLAND_BIOMES } from "../config.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { hovelAppearance } from "../render/hovel-art.js";
+import { constructionVisualStage } from "../render/architecture.js";
 import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
@@ -505,14 +506,18 @@ export class BuildingManager extends EventTarget {
   applyWork(site,days) {
     if (!this.projects.has(site) || !(days>0)) return;
     const phase = constructionPhase(site);
+    const visualStage = constructionVisualStage(site);
     site.completion += 100*days/site.construction.required;
     if (site.completion >= 100-1e-8) {
       site.completion = 100;
       this.#release(site);
       site.construction = null;
+      site.builtAt = this.tick;
       this.dispatchEvent(new CustomEvent("completed",{detail:site}));
     }
     if (phase !== constructionPhase(site)) this.dispatchEvent(new Event("appearancechange"));
+    else if (!isHarbourStructure(site.type) && visualStage !== constructionVisualStage(site))
+      this.dispatchEvent(new Event("constructionvisualchange"));
   }
   #release(site) {
     if (!this.projects.delete(site)) return;
@@ -582,3 +587,4 @@ export class BuildingManager extends EventTarget {
     }
   }
 }
+
