@@ -5,7 +5,8 @@ import { makeConstructionSurface, makeBuildersWorkshopSurface } from "../render/
 import { DIAGONAL_FRAME, PLACEMENT_CELL_SIZE, project, terrainDetailTier, withGroundFrame } from "../world/grid.js";
 import { fieldCorners } from "./FieldManager.js";
 import { constructionPhase, buildingModelSize, buildingOrigin, entranceSegment } from "./BuildingManager.js";
-import { makeBuildingSurface } from "../render/building-art.js";
+import { boatModel, heave, paintBoat } from "../render/boat-art.js";
+import { makeBuildingSurface, structureSurface } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/parish-church-art.js";
@@ -48,7 +49,7 @@ const painters={school:makeSchoolSurface,"builders-workshop":makeBuildersWorksho
   bloomery:makeBloomerySurface,'potters-workshop':makePottersSurface,blacksmith:makeBlacksmithSurface,tavern:makeTavernSurface,
   'trade-house':makeMarketHallSurface,'hunters-lodge':makeHuntersLodgeSurface,fishery:makeFisherySurface,'sawyer-yard':makeSawyerSurface,'firewood-yard':makeFirewoodYardSurface,
   ...Object.fromEntries(HARBOUR_TYPES.map(type=>[type,makeHarbourSurface]))};
-const previewSensitive=type=>type==='water-mill'||type==='windmill';
+const previewSensitive=type=>type==='water-mill'||type==='windmill'||type==='fishery';
 // Open sites with no door of their own. Waterfront decks meet roads at their
 // landward edge directly, so they get no gravel entrance path either.
 const NO_PATH=new Set(['fish-pond','cow-pasture','sheep-pasture','horse-pasture',...HARBOUR_TYPES]);
@@ -74,7 +75,12 @@ function drawSmoke(ink,[x,y],seconds,phase){
   }
 }
 export function buildingLOD(zoom,previous=2){return 2-terrainDetailTier(zoom,2-previous);}
-function drawEffects({active,wheel,light,ink,effects,phase},seconds){
+function drawEffects({active,wheel,light,ink,effects,phase,tender},seconds){
+  if(tender){
+    tender.sprite.y=effects.tender.y+tender.asset.surface.top+heave(seconds,phase,true);
+    active.last=seconds;
+    return;
+  }
   if(wheel&&effects.windSails){
     wheel.clear();
     paintSails(effects.windSails,seconds*.42+phase*6.28,0,
@@ -127,6 +133,7 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
   function discard(sprite,asset){sprite.destroy();memory.release(asset.texture);}
   function remove(entry){
     if(entry.effect)animated.delete(entry.effect);
+    if(entry.effect?.tender)memory.release(entry.effect.tender.asset.texture);
     memory.release(entry.asset.texture);
     if(entry.snow)memory.release(entry.snow.asset.texture);
     entry.group.destroy({children:true});
@@ -166,6 +173,14 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
       }));
   }
   function addEffects(group,effects,phase){
+    if(effects.tender){
+      const {x,heading}=effects.tender;
+      const asset=cached("tender/"+heading,()=>structureSurface([-6,-5,6,4],
+        c=>paintBoat(c,boatModel(0,heading),0,true),4));
+      const sprite=add(asset,group);
+      sprite.x+=x;
+      return {active:{last:-Infinity},effects,phase,tender:{asset,sprite}};
+    }
     if(!effects.smoke&&!effects.forge&&!effects.wheel)return null;
     const ink=new pixi.Graphics(),wheel=effects.wheel?new pixi.Graphics():null,light=effects.forge?new pixi.Graphics():null;
     if(wheel){

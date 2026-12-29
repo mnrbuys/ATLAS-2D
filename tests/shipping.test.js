@@ -8,6 +8,7 @@ import { Village } from "../src/systems/Villagers.js";
 import { Calendar } from "../src/systems/Calendar.js";
 import { serializeGame, applyGame } from "../src/systems/SaveGame.js";
 import { createShippingPanel } from "../src/ui/ShippingPanel.js";
+import { boatModel, heave } from "../src/render/boat-art.js";
 import { makeBoatLayer, track } from "../src/render/trading-boats.js";
 
 function port(tier = 3, pending = false) {
@@ -161,11 +162,16 @@ test("harbour inspector restricts foreign destinations and dispatches the displa
   assert.match(el("fleet").textContent,/Last delivery · 80 Salt from Normandy/);
 });
 
+function boatContext(methods={}) {
+  return new Proxy({createRadialGradient:()=>({addColorStop(){}}), ...methods},
+    {get:(obj,k)=>obj[k] ?? (()=>{})});
+}
+
 test("a sea crossing leaves the map and reappears on the return approach", t => {
   const {village,berth,probe} = port();
   assert.ok(sail(village,berth,overseas,0));
   const canvases = new Set();
-  const context = new Proxy({}, {get:()=>()=>{}});
+  const context = boatContext();
   globalThis.document = {createElement:()=>({
     style:{}, setAttribute(){}, getContext:()=>context, remove(){canvases.delete(this);}
   })};
@@ -219,11 +225,12 @@ test("returning cargo releases the amber berth marker only after the last unit l
 test("a waiting ship lies parallel to the jetty without a wake or a raised sail", t=>{
   const {village,berth,probe} = port();
   assert.ok(sail(village,berth,overseas,0));
-  const angles=[], wakes=[];
-  const context = new Proxy({
-    rotate(angle){angles.push(angle);},
-    quadraticCurveTo(){wakes.push(true);}
-  },{get:(obj,k)=>obj[k] ?? (()=>{})});
+  const wakes=[], bows=[], paints=[];
+  const context = boatContext({
+    moveTo(x,y){bows.push([x,y]);},
+    quadraticCurveTo(){wakes.push(true);},
+    fill(){paints.push(this.fillStyle);}
+  });
   globalThis.document = {createElement:()=>({
     style:{}, setAttribute(){}, getContext:()=>context, remove(){}
   })};
@@ -232,8 +239,58 @@ test("a waiting ship lies parallel to the jetty without a wake or a raised sail"
   const camera = {zoom:4,width:800,height:600,screenAt:()=>[400,200]};
   draw([village],camera,17.9);
   assert.ok(wakes.length);
-  wakes.length=0;
+  assert.ok(paints.includes("#e4d2aa"));
+  wakes.length=bows.length=paints.length=0;
   draw([village],camera,18);
   assert.equal(wakes.length,0);
-  assert.equal(angles.at(-1),Math.atan2(16,32));
+  assert.ok(!paints.includes("#e4d2aa"));
+  // The shared shadow starts at the stern. Undo its fixed expansion and
+  // contact offset to check alignment with the projected berth.
+  const [x,y] = bows[0];
+  assert.ok(Math.abs((y-.26)/1.07/(x/1.06)-.5)<1e-8);
+});
+
+test("hulls grow with capacity and foreshorten on the water plane",()=>{
+  const lengths=[0,1,2,3].map(tier=>2*boatModel(tier,0).half);
+  assert.ok(lengths[1]>12 && lengths[2]>17 && lengths[3]>22);
+  assert.ok(lengths[0]<lengths[1]);
+  const north=boatModel(3,-Math.PI/2);
+  assert.equal(north.point(north.half,0)[1],-lengths[3]/4);
+  assert.ok(Math.abs(heave(1,.1,true)-heave(3,.1,true))>.3);
+});
+
+test("moored heave moves only the cached hull, respects reduced motion and follows building LOD",t=>{
+  const {village,berth,probe}=port();
+  sail(village,berth,overseas,0);
+  let canvas, gradients=0;
+  const layers=[];
+  const context=boatContext({
+    createRadialGradient(){gradients++;return {addColorStop(){}};},
+    drawImage(source,x,y){layers.push({source,y});}
+  });
+  globalThis.document={createElement:()=>({
+    style:{},setAttribute(){},getContext:()=>context,remove(){canvas=null;}
+  })};
+  t.after(()=>delete globalThis.document);
+  const draw=makeBoatLayer({append:c=>canvas=c},probe);
+  const camera={zoom:4,width:800,height:600,screenAt:()=>[400,200]};
+  draw([village],camera,18,0);
+  draw([village],camera,18,1);
+  assert.deepEqual(layers[0],layers[2]);
+  assert.equal(layers[1].source,layers[3].source);
+  assert.notEqual(layers[1].y,layers[3].y);
+  assert.equal(gradients,1);
+  camera.reducedMotion=true;
+  draw([village],camera,18,1);
+  assert.equal(layers.length,4);
+  const high=canvas.width;
+  for(const [zoom,ratio] of [[2.41,1],[2.39,.5],[.73,.5],[.71,.25],[.8,.25],[.82,.5],[2.65,.5],[2.66,1]]){
+    camera.zoom=zoom;
+    draw([village],camera,18,0);
+    assert.equal(canvas.width,high*ratio);
+  }
+  draw([village],camera,18,0,.45);
+  assert.equal(canvas.style.opacity,.45);
+  draw([village],camera,18,0,0);
+  assert.equal(canvas,null);
 });

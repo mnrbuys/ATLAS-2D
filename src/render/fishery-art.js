@@ -1,3 +1,4 @@
+import { boatModel, paintBoat, paintWater } from './boat-art.js';
 import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
@@ -37,14 +38,6 @@ function jetty(k,S0,S1,T0,T1){
   const m=k.point(S1-.01,T1-.02);line(c,up(m,z),up(m,z+1.1),TIMBER,.3);
   if(lod<2)oval(c,up(m,z+.15),.32,.14,'#b49a70');
 }
-function boat(k,s,t){
-  const {c,lod,frozen}=k;
-  const hull=ring(k,s,t,.07,.03,-.05),rim=ring(k,s,t,.075,.034,.45),inner=ring(k,s,t,.06,.024,.3);
-  if(!frozen&&lod===0)poly(c,ring(k,s,t,.09,.045,-.12),'#2f4a5255');
-  poly(c,hull,'#5e4632');poly(c,rim,'#7a5b3c');poly(c,inner,frozen?'#d6dddd':'#3e2f22');
-  if(lod<2){line(c,up(k.point(s-.015,t-.03),.45),up(k.point(s-.015,t+.03),.45),'#8a6a48',.2);
-    line(c,up(k.point(s+.02,t),.5),up(k.point(s-.05,t+.08),.9),'#8a6a48',.14);}
-}
 function upturnedBoat(k,s,t){
   const {c}=k,base=ring(k,s,t,.08,.035,0),keel=ring(k,s,t,.07,.012,.7);
   shadow(c,k.point(s,t),2.2,.55);
@@ -78,8 +71,9 @@ function guttingBench(k,s,t){
   if(lod<2&&!frozen)for(let i=0;i<3;i++){const m=mix(mix(top[0],top[1],.25+i*.25),mix(top[3],top[2],.25+i*.25),.5);oval(c,m,.32,.1,'#a9b2b0');}
 }
 
-export function makeFisherySurface(building,frozen,lod=0,seed=0){
+export function makeFisherySurface(building,frozen,lod=0,seed=0,preview=false){
   const L=layout({...building,rotation:fisheryTurn(building)});
+  const effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
     const k={c,point:L.point,quad:L.quad,turn:L.turn,frozen,lod,seed};
     const R=[.14,.08,.72,.5],h=4.6,rise=4;
@@ -95,7 +89,16 @@ export function makeFisherySurface(building,frozen,lod=0,seed=0){
       else windowOpening(c,p,.5,.5/len,2.2,1,lit,lod,'shutter');
     }}));
     add(.5,.85,()=>jetty(k,.42,.58,.6,1.14));
-    add(.72,1.05,()=>boat(k,.72,1.05));
+    // Along the jetty, with its shadow fixed to the water even at high tide.
+    add(.73,1.02,()=>{
+      const [x,y]=L.point(.73,1.02), [a,b]=L.point(.73,1.14);
+      const heading=Math.atan2(b-y,a-x), tender=boatModel(0,heading);
+      c.save(); c.translate(x,y);
+      paintWater(c,tender,lod,true);
+      if(lod===0&&!preview) effects.tender={x,y,heading};
+      else paintBoat(c,tender,lod,true);
+      c.restore();
+    });
     if(lod<2){
       add(.3,.66,()=>guttingBench(k,.3,.66));
       add(.66,.68,()=>creels(k,k.point(.66,.68)));
@@ -106,5 +109,5 @@ export function makeFisherySurface(building,frozen,lod=0,seed=0){
     }
     items.sort((a,b)=>a.y-b.y).forEach(item=>item.draw());
   },[4,2,1][lod]??1);
-  return {...surface,effects:{}};
+  return {...surface,effects};
 }
