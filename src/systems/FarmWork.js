@@ -8,10 +8,13 @@ import { workRate } from "./Villagers.js";
 
 const YEAR = DAYS_PER_MONTH * MONTHS_PER_YEAR;
 const PRODUCTS = {wheat:"Wheat Grain", rye:"Rye Grain", barley:"Barley", flax:"Flax"};
+// Cells worked per sim day by an unskilled worker. Travel, skill bonuses,
+// crop dates and yield are deliberately independent of this labour balance.
+export const FARM_WORK_RATES = Object.freeze({Plowing:2, Sowing:3, Harvesting:2});
 const PASSES = {
-  Plowing: {to:"Plowed", speed:4},
-  Sowing: {to:"Sown", speed:6},
-  Harvesting: {to:"Stubble", speed:4},
+  Plowing: {to:"Plowed", speed:FARM_WORK_RATES.Plowing},
+  Sowing: {to:"Sown", speed:FARM_WORK_RATES.Sowing},
+  Harvesting: {to:"Stubble", speed:FARM_WORK_RATES.Harvesting},
 };
 
 const EPS = 1e-8;
@@ -217,3 +220,4 @@ export function workFields(worker, fields, crops, path, start, end) {
     if (field.pass.total-field.pass.done < EPS) finishPass(field,crops[field.crop],tick);
   }
 }
+

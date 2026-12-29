@@ -1,3 +1,4 @@
+import { FIELD_EDGE } from "./field-margin.js";
 import { makeFieldSurface as originalFieldSurface } from './cropland.js';
 import { fieldCorners } from '../systems/FieldManager.js';
 import { project, PLACEMENT_CELL_SIZE } from '../world/grid.js';
@@ -34,8 +35,8 @@ function paintFurrows(ctx, field, frozen) {
   const start = alongU ? u0 : v0, end = alongU ? u1 : v1;
   const across = alongU ? v0 : u0, opposite = alongU ? v1 : u1;
   const point = (length,row) => alongU ? project(length,row) : project(row,length);
-  // Only half a placement cell remains as a field boundary on each side.
-  const margin = PLACEMENT_CELL_SIZE / 2;
+  // Match the cultivated soil and crop edge.
+  const margin = Math.min(FIELD_EDGE.furrow,(end-start)*.2,(opposite-across)*.2);
   const rows = Math.max(1, Math.round((opposite-across-2*margin)*13));
   const from = start + margin, to = end - margin;
   if (from < to && opposite-across > 2*margin) {
@@ -101,3 +102,4 @@ export function paintWork(field, before, after) {
     return changed;
   };
 }
+

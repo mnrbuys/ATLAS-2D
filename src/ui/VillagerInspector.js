@@ -1,7 +1,7 @@
 import { BUILDINGS } from "../systems/BuildingManager.js";
 import { HIGH_MORALE, LOW_MORALE, centre, entertainment, experience, fullName, generations, isChild, level, occupation, skill, workRate } from "../systems/Villagers.js";
 import { project, unproject } from "../world/grid.js";
-import { paintPeasant } from "../render/peasant-art.js";
+import { paintPeasant, villagerClothing } from "../render/peasant-art.js";
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -102,7 +102,7 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     const top = element("div",null,"person-summary");
     const description = element("div");
     description.append(element("h3",occupation(p)),element("div",p.gender+" · Age "+p.age+" · "+skill(p)));
-    const portrait = paintPeasant(p.gender === "Female",p.key%6);
+    const portrait = paintPeasant(p.gender === "Female",p.key%6,-1,3,null,villagerClothing(p));
     portrait.setAttribute("aria-hidden","true");
     top.append(portrait,description,button("Family tree",() => showTree(v,p)));
     body.append(top);
@@ -273,3 +273,4 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     },
   };
 }
+

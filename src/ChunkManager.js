@@ -117,7 +117,7 @@ export class ChunkManager {
     this.layers = build(world);
     this.seasonParent = new pixi.Container();
     world.addChild(this.seasonParent);
-    this.fieldRenderer = createFieldRenderer(pixi, world, fieldManager, terrain, waterways);
+    this.fieldRenderer = createFieldRenderer(pixi, world, fieldManager, terrain, waterways, memory);
     const structureWorld = world.addChild(new pixi.Container());
     this.structures = createBuildingRenderer(pixi, structureWorld, buildingManager, memory);
     // BuildingRenderer creates selection, depth-sorted objects, then placement preview.

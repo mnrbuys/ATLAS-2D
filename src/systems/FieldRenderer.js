@@ -1,3 +1,4 @@
+import { TextureBudget, TextureCache } from "../render/texture-budget.js";
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { buildings } from "./BuildingManager.js";
 import { GARDEN, gardenPhase } from "./Gardens.js";
@@ -51,12 +52,15 @@ function hedgePieces(pixi, field, frost, lod, gates) {
 }
 
 // Reuse the animal textures and move only the feet and depth anchors.
-function herdPieces(pixi, field, tick, lod, frost) {
-  return herdSprites(field,tick,lod,frost).map(({surface,at,walk,move}) => {
-    const sprite = spriteOf(pixi,surface);
+function herdPieces(pixi, field, tick, lod, frost, cache) {
+  const acquire=(key,paint)=>cache.acquire(key,()=>{
+    const surface=paint();return {surface,texture:pixi.Texture.from(surface.canvas,true)};
+  });
+  return herdSprites(field,tick,lod,frost,acquire).map(({assets,at,move})=>{
+    const {surface,texture}=assets[0],sprite=new pixi.Sprite(texture);
     sprite.anchor.set(-surface.left/surface.width,-surface.top/surface.height);
-    const frames = [sprite.texture,...walk.map(s => pixi.Texture.from(s.canvas,true))];
-    return {sprite, a:at, b:at, frames, move};
+    sprite.width=surface.width;sprite.height=surface.height;
+    return {sprite,a:at,b:at,frames:assets.map(asset=>asset.texture),move,shared:true};
   });
 }
 
@@ -113,7 +117,7 @@ function gardenView(pixi, field, lod, frost, phase, gates) {
   return view;
 }
 
-function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture, tick) {
+function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture, tick, herdCache) {
   let view;
   function surfaceFor(stage) {
     const plot = {...field,stage};
@@ -145,7 +149,7 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
   if (pasture) {
     view.wear = view.addChild(new pixi.Graphics());
     view.wear.poly(fieldCorners(field).flat()).fill({color:0x927448,alpha:frost ? .13 : .42});
-    view.pieces.push(...herdPieces(pixi,field,tick,lod,frost));
+    view.pieces.push(...herdPieces(pixi,field,tick,lod,frost,herdCache));
   }
   view.cropBounds = fieldCorners(field);
   return view;
@@ -172,17 +176,22 @@ function detach(view) {
   view.parent?.removeChild(view);
   for (const {sprite} of view.pieces) sprite.parent?.removeChild(sprite);
 }
-function release(view) {
+function release(view,memory) {
   detach(view);
-  for (const {sprite,frames} of view.pieces) {
-    if (frames) for (const texture of frames) if (texture!==sprite.texture) texture.destroy(true);
-    sprite.destroy({texture:true,textureSource:true});
+  for (const {sprite,frames,shared} of view.pieces) {
+    if(shared){
+      for(const texture of frames)memory.release(texture);
+      sprite.destroy();
+    }else{
+      sprite.destroy({texture:true,textureSource:true});
+    }
   }
   view.wear?.destroy();
   view.destroy({texture:true,textureSource:true});
 }
 
-export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
+export function createFieldRenderer(pixi, world, manager, terrain, waterways, memory=new TextureBudget()) {
+  const herdCache=new TextureCache(memory,512);
   const layer = world.addChild(new pixi.Container({sortableChildren:true}));
   const plots = new Map(), gatePlans = new WeakMap(), wanted = new Set();
   // Index the visible boundary pieces by screen column for nearby walkers.
@@ -210,7 +219,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
     gatePlans.delete(field);
     const entry = plots.get(field.id);
     if (!entry) return;
-    for (const {view} of entry.views.values()) release(view);
+    for (const {view} of entry.views.values()) release(view,memory);
     plots.delete(field.id);
   });
 
@@ -257,10 +266,10 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         if (cached?.key !== key || cached.pass !== field.pass) {
           if (cached) {
             if (entry.shown === cached.view) entry.shown = null;
-            release(cached.view);
+            release(cached.view,memory);
           }
           const view = garden ? gardenView(pixi,field,lod,frost,phase,plan.gates)
-            : buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture,manager.tick);
+            : buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture,manager.tick,herdCache);
           cached = {key,pass:field.pass,view};
           entry.views.set(lod,cached);
         }
@@ -272,6 +281,9 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
         }
         if (entry.shown !== cached.view) {
           if (entry.shown) detach(entry.shown);
+          if(pasture)for(const [otherLOD,other] of entry.views){
+            if(otherLOD!==lod){release(other.view,memory);entry.views.delete(otherLOD);}
+          }
           layer.addChild(cached.view);
           entry.shown = cached.view;
           changed = true;
@@ -294,11 +306,16 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
           entry.shown = null;
           changed = true;
         }
-        if (plots.size <= wanted.size+12) continue;
-        for (const {view} of entry.views.values()) release(view);
+        // Non-visible animal art is reusable via the shared texture cache;
+        // drop its active refs immediately rather than pinning nearby herds.
+        const hasHerd=[...entry.views.values()].some(({view})=>view.pieces.some(piece=>piece.shared));
+        if (!hasHerd && plots.size <= wanted.size+12) continue;
+        for (const {view} of entry.views.values()) release(view,memory);
         plots.delete(id);
       }
+      herdCache.trim();memory.trim();
       return changed;
     },
   };
 }
+
