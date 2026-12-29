@@ -19,6 +19,14 @@ export function loadLimit(vessel, sell, buy) {
   return Math.min(vessel.cargo, Math.ceil((vessel.cargo+1)*price(buy)/price(sell))-1);
 }
 
+// The map and inspector use the same boundary for entering open water.
+export function voyageProgress(trip, day) {
+  const duration = MARKETS[trip.destination].ocean ? 4 : 3;
+  const returning = day >= (trip.start + trip.due) / 2;
+  const leg = Math.max(0, Math.min(day-trip.start, trip.due-day));
+  return {duration, returning, leg, atSea:leg > duration, waiting:day >= trip.due};
+}
+
 function available(village) {
   const ledger = reservations();
   for (const person of village.residents) {
@@ -63,7 +71,7 @@ export function sail(village, berth, order, day) {
     remaining -= count;
     if (!remaining) break;
   }
-  const trip = {...deal, key:berth.key, origin:berth.at, start:day,
+  const trip = {...deal, key:berth.key, edge:berth.edge, origin:berth.at, start:day,
     due:day + MARKETS[deal.destination].days, aboard:deal.received};
   (village.voyages ??= []).push(trip);
   berth.occupant = deal.kind;
@@ -73,7 +81,8 @@ export function sail(village, berth, order, day) {
 // The village owns cargo in transit, even if the player removes the quay.
 // At capacity the remaining goods stay aboard until a store has room.
 export function unload(village, day, buildings) {
-  if (!village.voyages?.length) return;
+  if (!village.voyages?.length) return false;
+  let released = false;
   for (const trip of village.voyages) {
     if (day < trip.due) continue;
     for (const site of stores(village)) {
@@ -85,10 +94,12 @@ export function unload(village, day, buildings) {
       if (!trip.aboard) break;
     }
     if (!trip.aboard) {
+      released = true;
       village.lastLanding = {destination:trip.destination, buy:trip.buy, received:trip.received};
       for (const site of village.sites)
         for (const b of site.berths ?? []) if (b.key === trip.key) b.occupant = null;
     }
   }
-  village.voyages = village.voyages.filter(t => t.aboard);
+  if (released) village.voyages = village.voyages.filter(t => t.aboard);
+  return released;
 }

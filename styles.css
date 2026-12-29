@@ -239,4 +239,4 @@ body:has(#build-actions:not([hidden])) .legend{bottom:calc(var(--footer) + 124px
 #building-charter input{flex:1;min-width:0;accent-color:#41665c}
 #building-fleet{white-space:pre-line;color:#34574f}
 #building-sail{width:100%}
-#map>.trading-boats{position:absolute;inset:0;pointer-events:none}
+#map>.trading-boats{position:absolute;inset:0;pointer-events:none;z-index:2}

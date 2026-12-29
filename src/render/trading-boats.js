@@ -1,3 +1,5 @@
+import { project } from "../world/grid.js";
+import { voyageProgress } from "../systems/Shipping.js";
 import { VESSELS } from "../systems/harbour.js";
 
 // Cache cumulative lengths per trip, independent of the camera and zoom.
@@ -23,7 +25,13 @@ export function track(points) {
   return locate;
 }
 
-function paint(ctx, tier, heading, scale) {
+// The edge number follows the building grid, which is isometric on screen.
+function alongside(edge) {
+  const [x,y] = edge % 2 ? project(0,1) : project(1,0);
+  return Math.atan2(y,x);
+}
+
+function paint(ctx, tier, heading, scale, moored) {
   const beam = [0,1.6,2.5,3.2][tier];
   ctx.save();
   ctx.scale(scale, scale);
@@ -31,7 +39,7 @@ function paint(ctx, tier, heading, scale) {
   ctx.rotate(heading);
   ctx.lineWidth = .45;
   ctx.strokeStyle = "#e9f7ebaa";
-  for (const side of [-1,1]) {
+  if (!moored) for (const side of [-1,1]) {
     ctx.beginPath();
     ctx.moveTo(5,0);
     ctx.quadraticCurveTo(0,side*(beam+1),-11,side*(beam+2));
@@ -48,12 +56,12 @@ function paint(ctx, tier, heading, scale) {
   ctx.beginPath(); ctx.ellipse(0,0,5,beam*.67,0,0,Math.PI*2); ctx.fill();
   ctx.fillStyle = "#deb777";
   for (const x of [-3.5,-1,1.5]) ctx.fillRect(x,-beam*.6,1.7,beam*1.2);
-  if (tier === 1) {
+  if (tier === 1 && !moored) {
     ctx.strokeStyle = "#e3bd86";
     ctx.beginPath(); ctx.moveTo(-4,-4); ctx.lineTo(-2,3); ctx.stroke();
   }
   ctx.restore();
-  if (tier > 1) {
+  if (tier > 1 && !moored) {
     ctx.lineWidth = .45;
     ctx.strokeStyle = "#422c1c";
     ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,-11); ctx.stroke();
@@ -79,10 +87,8 @@ export function makeBoatLayer(map, probe) {
   return (villages, camera, day) => {
     for (const sprite of sprites.values()) sprite.active = false;
     for (const village of villages) for (const trip of village.voyages ?? []) {
-      // Allow time to leave the berth slowly before reaching cruising speed.
-      const leg = Math.max(0, Math.min(day-trip.start, trip.due-day));
-      const duration = trip.destination === "local" ? 3 : 4;
-      if (leg > duration || camera.zoom < .25) continue;
+      const {leg, duration, returning, atSea} = voyageProgress(trip, day);
+      if (atSea || camera.zoom < .25) continue;
       let sprite = sprites.get(trip);
       if (!sprite) {
         const canvas = document.createElement("canvas");
@@ -105,14 +111,16 @@ export function makeBoatLayer(map, probe) {
       canvas.hidden = sx < -48 || sy < -48 || sx > camera.width+48 || sy > camera.height+48;
       if (canvas.hidden) continue;
       canvas.style.transform = 'translate('+ (sx-48) +'px,'+ (sy-48) +'px)';
-      const heading = angle + (day > (trip.start+trip.due)/2 ? Math.PI : 0);
-      if (sprite.heading === heading && sprite.zoom === camera.zoom) continue;
+      const moored = leg === 0;
+      const heading = moored && trip.edge != null ? alongside(trip.edge) : angle + (returning ? Math.PI : 0);
+      if (sprite.heading === heading && sprite.zoom === camera.zoom && sprite.moored === moored) continue;
+      sprite.moored = moored;
       sprite.heading = heading;
       sprite.zoom = camera.zoom;
       const ctx = canvas.getContext("2d"), tier = VESSELS[trip.kind].draft;
       ctx.setTransform(2,0,0,2,96,96);
       ctx.clearRect(-48,-48,96,96);
-      paint(ctx,tier,heading,Math.max(.6,camera.zoom*(.25+tier*.14)));
+      paint(ctx,tier,heading,Math.max(.6,camera.zoom*(.25+tier*.14)),moored);
     }
     for (const [trip,sprite] of sprites) if (!sprite.active) {
       sprite.canvas.remove();
