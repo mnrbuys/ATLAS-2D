@@ -1,3 +1,5 @@
+import { BUILDINGS } from "./BuildingManager.js";
+import { goods, isStore, priorities, targets } from "./ResourceEconomy.js";
 import { Village } from "./Villagers.js";
 import { STARTER_HEAT } from "./heating.js";
 import { fieldPoly, shapeFromPoly } from "./field-shape.js";
@@ -7,6 +9,7 @@ import { fieldPoly, shapeFromPoly } from "./field-shape.js";
 // save records which of those were demolished, then the player's own roads,
 // buildings, fields and villagers.
 export const SAVE_VERSION = 1;
+const products = goods(BUILDINGS);
 const STORE = "marches-atlas.saves";
 
 const finite = x => Number.isFinite(x) ? x : null;
@@ -36,6 +39,7 @@ const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product",
 function saveVillage(village, ref) {
   const id = p => p?.id ?? null;
   return {
+    stockTargets: {...village.stockTargets},
     lastSlaughter: {...village.lastSlaughter},
     starterHerds: [...(village.starterHerds ?? [])],
     name: village.name, seed: village.seed, u: village.u, v: village.v,
@@ -89,6 +93,8 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
       completion: b.completion, required: b.construction?.required ?? null,
       ...(Number.isFinite(b.builtAt)?{builtAt:b.builtAt}:{}),
       inventory: inventories.get(b), progress: b.progress, activeDays: b.activeDays,
+      supplyPriority: b.supplyPriority,
+      collectItem: b.collectItem,
       productionPaused: b.productionPaused === true,
       stallCanopy: b.stallCanopy ?? null, stallSeed: b.stallSeed ?? null,
     })),
@@ -109,6 +115,8 @@ function restoreVillage(data, sites) {
   const anchor = {u0: data.u, v0: data.v, u1: data.u, v1: data.v};
   const village = new Village(data.name, data.sites.map(i => sites[i]).filter(Boolean), data.seed, anchor);
   Object.assign(village, {
+    stockTargets: Object.fromEntries(Object.entries(data.stockTargets ?? {})
+      .filter(([item, n]) => products.includes(item) && targets.includes(n))),
     lastSlaughter: {...data.lastSlaughter},
     starterHerds: [...(data.starterHerds ?? [])],
     portions: data.portions, aleServings: data.aleServings ?? 0, elapsed: data.elapsed, nextFamily: data.nextFamily,
@@ -165,6 +173,8 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
     if (Number.isFinite(s.builtAt) && s.builtAt>=0 && s.builtAt<=calendar.tick && !pending) site.builtAt=s.builtAt;
     Object.assign(site, {inventory: clone(s.inventory) ?? {input:{}, output:{}}, progress: s.progress, activeDays: s.activeDays,
       productionPaused: s.productionPaused === true});
+    if (priorities.includes(s.supplyPriority)) site.supplyPriority = s.supplyPriority;
+    if (isStore(site) && products.includes(s.collectItem)) site.collectItem = s.collectItem;
     return site;
   });
   // Staffing is rebuilt from the saved villagers below.

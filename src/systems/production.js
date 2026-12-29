@@ -1,4 +1,4 @@
-const total = buffer => Object.values(buffer).reduce((sum, value) => sum + value, 0);
+import {atTarget, stockTotal as total} from "./ResourceEconomy.js";
 
 // Move a whole set of missing ingredients or nothing. The caller supplies
 // only completed buildings belonging to the same settlement.
@@ -20,14 +20,14 @@ export function takeProductionInputs(sources, missing) {
 // Nothing is conjured. Every ingredient must already sit in the input
 // buffer (carried in by the building's workers, see Haulage.js) or, when no
 // path network exists yet, be drawn from real stock in `sources`.
-export function advanceProduction(building, recipe, capacity, days, sources = []) {
+export function advanceProduction(building, recipe, capacity, days, sources = [], room = null) {
   const {workRate, inventory} = building;
   if (building.productionPaused || building.construction || building.npcTown || !(workRate > 0) || !(days > 0)) return;
   const {input, output} = inventory;
   const inputs = Object.entries(recipe.inputs), outputs = Object.entries(recipe.outputs);
   const batchSize = total(recipe.outputs);
   let work = days * workRate;
-  while (work > 0 && total(output) + batchSize <= capacity) {
+  while (work > 0 && total(output) + batchSize <= capacity && !atTarget(recipe,room)) {
     const missing = inputs.map(([item, amount]) => [item, Math.max(0, amount - (input[item] ?? 0))]).filter(([, amount]) => amount > 0);
     if (total(input) + missing.reduce((sum, [, amount]) => sum + amount, 0) > capacity) break;
     if (missing.length && !takeProductionInputs(sources, missing)) break;
@@ -42,6 +42,9 @@ export function advanceProduction(building, recipe, capacity, days, sources = []
     }
     building.progress = 0;
     for (const [item, amount] of inputs) input[item] -= amount;
-    for (const [item, amount] of outputs) output[item] = (output[item] ?? 0) + amount;
+    for (const [item, amount] of outputs) {
+      output[item] = (output[item] ?? 0) + amount;
+      if (room?.has(item)) room.set(item,room.get(item)-amount);
+    }
   }
 }

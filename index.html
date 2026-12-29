@@ -189,9 +189,24 @@
     <h3 id="building-production-title">Production</h3>
     <p id="building-recipe"></p>
     <p id="building-state"></p>
+    <div id="building-supply" hidden>
+      <label>Supply priority <select id="building-priority"></select></label>
+      <label>Collect <select id="building-collect"></select></label>
+      <label><span id="building-limit-label"></span> <select id="building-limit"></select></label>
+      <p id="building-chain"></p>
+      <p id="building-inbound"></p>
+      <details>
+        <summary>Village stock</summary>
+        <table>
+          <thead><tr><th>Goods</th><th>Stock</th><th>Claimed</th><th>Limit</th></tr></thead>
+          <tbody id="building-ledger"></tbody>
+        </table>
+        <p>Stock includes claimed loads until delivery. Workshop inputs are excluded.</p>
+      </details>
+    </div>
   </div>
   <div class="build-actions">
-    <button type="button" id="building-stock" title="Add one batch of inputs for this prototype">Stock one batch</button>
+    <button type="button" id="building-stock">Pause production</button>
     <button type="button" id="building-demolish">Demolish Building</button>
   </div>
   <div id="building-confirm" hidden>

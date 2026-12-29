@@ -1,3 +1,5 @@
+import { createSupplyPanel } from "./SupplyPanel.js";
+import { isStore } from "../systems/ResourceEconomy.js";
 import { constructionStages, waitingReason, WORKSHOP } from "../systems/Construction.js";
 import { fullName, centre } from "../systems/Villagers.js";
 import { isResting } from "../systems/FarmWork.js";
@@ -41,8 +43,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
   let selected = null;
   let previous = "";
   const productionButton = el("stock");
-  productionButton.textContent = "Pause production";
-  productionButton.removeAttribute("title");
+  const updateSupply = createSupplyPanel(el, update);
   const canopySelect = el("canopy-style");
   for (const [value, label] of Object.entries(STALL_CANOPIES)) canopySelect.add(new Option(label,value));
   canopySelect.addEventListener("change", () => {
@@ -119,7 +120,12 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const plots = farm && manager.fieldManager.fields.filter(f=>f.farmhouse===selected);
     const garden = home && selected.garden ? "Garden · " + gardenStatus(selected.garden, manager.fieldManager.tick, population).text : "";
     const sources = recipe?.stockBacked ? manager.productionSources(selected) : undefined;
-    const state = farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
+    const store = isStore(selected);
+    const limited = updateSupply(selected, population?.forSite(selected));
+    const state = store ? (!selected.workerCount ? "Assign a worker to collect goods."
+        : used(selected.inventory.output) >= capacity ? "Storehouse full" : "Ready to collect surplus goods")
+      : limited && !selected.productionPaused ? "Village limit · Production resumes when a full batch fits."
+      : farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
       : barn ? "Herdsmen carry grain from the granary to the pastures, then bring surplus livestock back as carcasses and hides."
       : tavern ? tavernStatus(selected, population?.forSite(selected))
       : grain ? "Farmers deliver harvested crops here."
@@ -132,12 +138,12 @@ export function createBuildingInspector(panel, manager, options = {}) {
     // A house only shows its store once it has a garden or something in it.
     if (home && !farm && !BUILDINGS[selected.type].seats) el("production").hidden = !Object.keys(output).length && !selected.garden;
     el("buffers").hidden = farm || (home && !Object.keys(output).length);
-    el("input").closest("section").hidden = grain || home || barn;
+    el("input").closest("section").hidden = store || grain || home || barn;
     el("output").closest("section").hidden = tavern;
-    el("output-label").textContent = grain ? "Stored crops" : home ? "Household stores" : "Outputs";
-    el("production-title").textContent = farm ? "Assigned fields" : barn ? "Husbandry" : tavern ? "Ale cellar" : grain ? "Storage" : home ? "Household" : "Production";
-    el("recipe").hidden = farm || grain || home || tavern;
-    el("state").textContent = recipe && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
+    el("output-label").textContent = store ? "Stored goods" : grain ? "Stored crops" : home ? "Household stores" : "Outputs";
+    el("production-title").textContent = store ? "Storage" : farm ? "Assigned fields" : barn ? "Husbandry" : tavern ? "Ale cellar" : grain ? "Storage" : home ? "Household" : "Production";
+    el("recipe").hidden = store || farm || grain || home || tavern;
+    el("state").textContent = recipe && !limited && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = home && !capacity ? String(used(output)) : used(output) + " / " + capacity;
     renderBuffer(el("input"), input, recipe?.inputs ?? stocks ?? {});

@@ -5,6 +5,7 @@ import { constructionVisualStage } from "../render/architecture.js";
 import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
+import { stockRoom } from "./ResourceEconomy.js";
 import { advanceProduction } from "./production.js";
 import { supplyWorkshops, wanted } from "./Haulage.js";
 
@@ -267,7 +268,7 @@ export function productionStatus(building, sources=[]){
     const lacking=Object.entries(recipe.inputs).filter(([item,amount])=>(input[item]??0)<amount).map(([item])=>item);
     const none=lacking.filter(item=>(input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<recipe.inputs[item]);
     if(none.length)return building.type==="butcher"?"Waiting for carcasses from a barn":"Waiting for "+none.join(" and ")+" in a store or producer";
-    return "Workers collecting "+lacking.join(" and ");
+    return "Awaiting delivery of "+lacking.join(" and ");
   }
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";
 }
@@ -574,7 +575,17 @@ export class BuildingManager extends EventTarget {
     if(tick<=this.tick)return;const start=this.tick,days=tick-this.tick;this.tick=tick;
     // Workers carry ingredients along the footpaths. Without a path network
     // (tests, or before the map is ready) draw directly on settlement stock.
-    const carried=supplyWorkshops(this.fieldManager.population,this.fieldManager.path,start,tick,BUILDINGS);
+    const population=this.fieldManager.population;
+    const carried=supplyWorkshops(population,this.fieldManager.path,start,tick,BUILDINGS);
+    // Build once per village after deliveries, then debit each completed batch.
+    // With no configured targets retain the original fast path.
+    let budgets;
+    for (const village of population?.villages ?? []) {
+      const room=stockRoom(village);
+      if (!room) continue;
+      budgets??=new Map();
+      for (const site of village.sites) budgets.set(site,room);
+    }
     for(const building of this.buildings){
       if(building.construction || !building.workRate || building.type==="builders-workshop")continue;
       const def=BUILDINGS[building.type],{recipe,capacity}=def;
@@ -583,7 +594,7 @@ export class BuildingManager extends EventTarget {
         if(!FARMHOUSE_WORKERS.has(building.type))building.activeDays+=days;
         continue;
       }
-      advanceProduction(building,recipe,capacity,days,carried?[]:this.productionSources(building));
+      advanceProduction(building,recipe,capacity,days,carried?[]:this.productionSources(building),budgets?.get(building));
     }
   }
 }

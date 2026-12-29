@@ -1,4 +1,5 @@
 import { unproject } from "../world/grid.js";
+import { atTarget, isStore, priorities, reservations, stockRoom, stockTotal as total } from "./ResourceEconomy.js";
 import { travel } from "./Footpaths.js";
 
 // Workers fetch their own ingredients. A trip runs from the workplace to
@@ -9,8 +10,6 @@ import { travel } from "./Footpaths.js";
 // tavern fetch the goods they keep on hand (`stocks`).
 export const LOAD = 6;
 const BUFFER_BATCHES = 2;
-const STOREHOUSES = new Set(["small-storehouse", "storehouse"]);
-const total = buffer => Object.values(buffer).reduce((sum, value) => sum + value, 0);
 
 // Stores hold anything; any other building only gives up what it makes.
 export function canSupply(site, item, defs) {
@@ -20,8 +19,6 @@ export function canSupply(site, item, defs) {
 }
 
 export const wanted = def => def?.recipe?.inputs ?? def?.stocks ?? null;
-
-const trips = (workers, site) => workers.map(p => p.farmTask).filter(t => t?.haul && t.site === site);
 
 // Ingredients this workplace is short of, scarcest first. Aim to keep two
 // batches on hand without overfilling the input buffer.
@@ -38,19 +35,23 @@ export function shortfalls(site, recipe, capacity, inFlight = []) {
   return needs.sort((a, b) => a.ratio - b.ratio);
 }
 
-function claim(worker, site, item, want, sources, path, storageCapacity = null) {
+function claim(worker, site, item, want, sources, path, ledger, storageCapacity = null) {
   const from = worker.walkPosition ?? site;
   let best = null, steps = Infinity;
   for (const source of sources) {
+    if (source === site) continue;
+    const free = ledger.free(source, item);
+    if (!free) continue;
     const approach = path(from, source);
     if (!approach.length) continue;
     const delivery = path(source, site);
     if (!delivery.length || approach.length + delivery.length >= steps) continue;
     steps = approach.length + delivery.length;
-    best = {source, approach};
+    best = {source, approach, free};
   }
   if (!best) return false;
   const {source, approach} = best;
+  want = Math.min(want, best.free);
   worker.farmTask = {
     haul:true, worker, site, source, item, want, load:0, from, target:source, storageCapacity,
     path:approach, position:approach[0], travel:0, revision:path.revision, action:"Fetching " + item,
@@ -60,10 +61,11 @@ function claim(worker, site, item, want, sources, path, storageCapacity = null) 
       if (worker.farmTask === this) worker.farmTask = null;
     },
   };
+  ledger.reserve(worker.farmTask);
   return true;
 }
 
-function haul(task, path, days) {
+function haul(task, path, days, capacity) {
   if (task.revision !== path.revision) {
     const detour = path.repair(task.path, task.travel, task.from, task.target);
     if (!detour) return task.cancel();
@@ -81,13 +83,13 @@ function haul(task, path, days) {
     travel(task, days, path.speedAt);
     if (task.travel < delivery.length-1) return;
   }
-  // Hand over only what the source still holds; another worker may have
-  // collected some of it while this load was on the road.
+  // Household consumption and other simulation systems can change the
+  // physical stock during a trip. Recheck both buffers at handover.
   const output = task.source.inventory.output;
   // Storehouse stock goes into the output buffer, where consumers look for it.
   const storage = task.storageCapacity != null;
   const destination = storage ? task.site.inventory.output : task.site.inventory.input;
-  const room = storage ? Math.max(0, task.storageCapacity - total(destination)) : Infinity;
+  const room = Math.max(0, Math.floor(capacity - total(destination)));
   const count = Math.min(task.load, Math.floor(output[task.item] ?? 0), room);
   if (count > 0) {
     output[task.item] -= count;
@@ -98,14 +100,15 @@ function haul(task, path, days) {
 
 // Only collect goods made by producers. Never shuffle stock between stores
 // or pull from granaries and barns, which have their own supply chains.
-function collectForStore(worker, site, sites, defs, capacity, inFlight, path) {
+function collectForStore(worker, site, sites, defs, capacity, inFlight, path, ledger) {
   const room = capacity - total(site.inventory.output) - inFlight.reduce((n, task) => n + task.want, 0);
   if (room < 1) return false;
   const candidates = new Map();
   for (const source of sites) {
-    if (source === site || STOREHOUSES.has(source.type)) continue;
+    if (source === site || isStore(source)) continue;
     for (const item of Object.keys(defs[source.type]?.recipe?.outputs ?? {})) {
-      const stock = Math.floor(source.inventory.output[item] ?? 0);
+      if (site.collectItem && site.collectItem !== item) continue;
+      const stock = ledger.free(source, item);
       if (stock < 1) continue;
       const group = candidates.get(item) ?? {sources:[], stock:0};
       group.sources.push(source);
@@ -114,7 +117,7 @@ function collectForStore(worker, site, sites, defs, capacity, inFlight, path) {
     }
   }
   for (const [item, {sources}] of [...candidates].sort((a, b) => b[1].stock - a[1].stock)) {
-    if (claim(worker, site, item, Math.min(LOAD, room), sources, path, capacity)) return true;
+    if (claim(worker, site, item, Math.min(LOAD, room), sources, path, ledger, capacity)) return true;
   }
   return false;
 }
@@ -127,46 +130,67 @@ export function supplyWorkshops(population, path, start, end, defs) {
     const sites = village.sites.filter(b => !b.construction && !b.npcTown && b.inventory);
     // Let consumers fetch ingredients before storehouse workers collect stock.
     const present = new Set(sites);
-    // Consumer deliveries only decrease available outputs until the store
-    // phase. Build candidates lazily and recheck live quantities when claiming.
+    // Build candidates lazily and recheck unclaimed quantities when assigning.
     const byItem = new Map();
     function suppliers(item) {
       if (!byItem.has(item)) byItem.set(item, sites.filter(b =>
         (b.inventory.output[item] ?? 0) >= 1 && canSupply(b, item, defs)));
       return byItem.get(item);
     }
-    const stores = sites.filter(site => STOREHOUSES.has(site.type));
+    // Rebuild all claims first. A change of priority never steals a load
+    // from a worker already on the road.
+    const ledger = reservations(), room = stockRoom(village);
+    const plans = [];
     for (const site of sites) {
-      const def = defs[site.type], inputs = wanted(def);
-      if (!inputs || !Object.keys(inputs).length) continue;
+      const def = defs[site.type], inputs = wanted(def), storage = isStore(site);
+      if (!(def?.capacity > 0) || (!storage && (!inputs || !Object.keys(inputs).length))) continue;
       const workers = village.workers(site);
+      if (!workers.length) continue;
+      const flight = [];
       for (const worker of workers) {
         const task = worker.farmTask;
-        if (task?.haul && (task.site !== site || !present.has(task.source) || site.productionPaused)) task.cancel();
-      }
-      if (!site.productionPaused) {
-        for (const worker of workers) {
-          if (worker.farmTask || worker.buildTask) continue;
-          let claimed = false;
-          for (const need of shortfalls(site, {inputs}, def.capacity, trips(workers, site))) {
-            const sources = suppliers(need.item).filter(b => b !== site && (b.inventory.output[need.item] ?? 0) >= 1);
-            if (sources.length && claim(worker, site, need.item, need.want, sources, path)) { claimed = true; break; }
-          }
-          if (!claimed) break;
+        if (!task?.haul) continue;
+        if (task.site !== site || !present.has(task.source) || site.productionPaused) {
+          task.cancel();
+          continue;
         }
+        ledger.reserve(task);
+        flight.push(task);
       }
-      for (const worker of workers) if (worker.farmTask?.haul) haul(worker.farmTask, path, days);
+      if (site.productionPaused) continue;
+      const blocked = atTarget(def.recipe, room) || (def.recipe?.outputs &&
+        total(site.inventory.output) + total(def.recipe.outputs) > def.capacity);
+      const available = workers.some(worker => !worker.farmTask && !worker.buildTask);
+      const needs = storage || blocked || !available ? [] : shortfalls(site, {inputs}, def.capacity, flight);
+      if (!flight.length && !storage && !needs.length) continue;
+      // Within one priority, serve missing ingredients before topping up.
+      const rank = storage ? -1 : 2 * priorities.indexOf(site.supplyPriority ?? "Normal")
+        + Number(needs[0]?.ratio < 1);
+      plans.push({site, workers, def, inputs, storage, flight, rank, needs});
     }
-    for (const site of stores) {
-      const capacity = defs[site.type]?.capacity;
-      if (!(capacity > 0)) continue;
-      const workers = village.workers(site);
+    plans.sort((a,b) => b.rank - a.rank);
+    for (const plan of plans) {
+      const {site, workers, def, inputs, storage, flight} = plan;
+      let needs = plan.needs;
       for (const worker of workers) {
-        const task = worker.farmTask;
-        if (task?.haul && (task.site !== site || !present.has(task.source))) task.cancel();
-        if (!worker.farmTask && !worker.buildTask) collectForStore(worker, site, sites, defs, capacity, trips(workers, site), path);
-        if (worker.farmTask?.haul) haul(worker.farmTask, path, days);
+        if (worker.farmTask || worker.buildTask) continue;
+        if (storage) {
+          if (!collectForStore(worker, site, sites, defs, def.capacity, flight, path, ledger)) continue;
+        } else {
+          if (!needs.length) break;
+          for (const need of needs) {
+            const sources = suppliers(need.item);
+            if (sources.length && claim(worker, site, need.item, need.want, sources, path, ledger)) break;
+          }
+          if (!worker.farmTask) continue;
+        }
+        flight.push(worker.farmTask);
+        if (!storage) needs = shortfalls(site, {inputs}, def.capacity, flight);
       }
+    }
+    // Commit deliveries only once every site has scheduled its workers.
+    for (const {flight,def} of plans) {
+      for (const task of flight) haul(task, path, days, def.capacity);
     }
   }
   return true;

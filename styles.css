@@ -105,6 +105,14 @@
 #building-inspector .building-buffers h3{margin:0 0 4px}
 .building-buffers h3 span{font-weight:500;white-space:nowrap}
 .building-buffers ul{list-style:none;padding:0;margin:0}
+#building-supply{margin-top:8px;border-top:1px solid #a68a5f80;padding-top:4px}
+#building-supply label:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:5px;margin:4px 0}
+#building-supply select{max-width:60%;font:inherit;color:inherit;padding:4px;background:#f5e5bc;border:1px solid #a18451;border-radius:3px}
+#building-supply summary{cursor:pointer;font-weight:600;padding:5px 0}
+#building-supply table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+#building-supply :is(td,th){border-bottom:1px solid #a68a5f60;padding:3px 2px;text-align:right}
+#building-supply :is(td,th):first-child{text-align:left;overflow-wrap:anywhere}
+#building-inbound,#building-chain{white-space:pre-line}
 #building-inspector .build-actions{margin-top:7px}
 #building-inspector button:disabled{opacity:.6;cursor:default}
 #building-inspector #building-demolish,#building-inspector #building-remove{color:#782c23}
