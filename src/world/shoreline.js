@@ -2,6 +2,8 @@ import { Biome, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_HEIGH
 import { clamp, fade, mix, perlin } from "../math.js";
 import { joinWaterEdges, lakeDepth, seaDepth, SHORE_UNITS, WATER_SHOAL, waterChannel, waterGrain } from "./water-material.js";
 
+import { beachWidth, bendShoal, riverBankWidth } from "../render/water-landscape.js";
+
 export const Shore = Object.freeze({ SAND: 0, ROCK: 1, MARSH: 2 });
 
 const TIDE_REACH = 13 * TERRAIN_SCALE;
@@ -10,6 +12,8 @@ const ROCK = [106, 113, 103];
 const MUD = [119, 117, 84];
 const MARSH = [99, 117, 73];
 const WET_EARTH = [75, 70, 52];
+const WET_SAND = [129, 110, 82];
+const SAND_RIDGE = [190, 167, 121];
 const LAKE_GRAVEL = [151, 144, 109];
 const LAKE_BED = [104, 139, 120];
 const SILT = [139, 139, 95];
@@ -107,7 +111,7 @@ export function makeShoreline(terrain) {
     // seabed. Nearest-cell lookup stamped diamond-shaped shoals into estuaries.
     result.rock = interpolate(rock, index, dx, dy) / 255;
     result.marsh = interpolate(marsh, index, dx, dy) / 255;
-    result.width = .60 - result.rock * .14 + result.marsh * .31 + edge * .11;
+    result.width = beachWidth(result.rock,result.marsh,result.tide,edge);
     return result;
   }
 
@@ -142,6 +146,7 @@ export function makeShoreline(terrain) {
       const shore = Math.min(fresh, coast.distance);
       const riverEdge = channels?.edge[pixel] ?? Infinity;
       const radius = Number.isFinite(riverEdge) ? channels.radius[pixel] : 0;
+      const profile = radius ? (channels.profile?.[pixel] ?? 128) : 128;
       const shorePixels = shore * SHORE_UNITS;
       const waterEdge = joinWaterEdges(shorePixels, riverEdge);
       if (detail) {
@@ -160,11 +165,23 @@ export function makeShoreline(terrain) {
             rgb[offset + k] = mix(rgb[offset + k], material, edge);
           }
           if (coast.distance < .24) tint(rgb, offset, MUD, (1 - coast.distance / .24) * (.38 + coast.marsh * .43));
+          if(detail && coast.distance >= 0){
+            const sand=Math.max(0,1-coast.rock-coast.marsh);
+            const patch=perlin(u*4.8,v*3.4,105);
+            const wetReach=(.17 + coast.tide*.20)*(1+patch*.34);
+            const wet=sand*fade(clamp(1-coast.distance/wetReach,0,1));
+            tint(rgb,offset,WET_SAND,wet*.82);
+            // Broken high-water wrack/sand ridge, not a rigid outline.
+            const ridge=1-Math.abs(coast.distance-coast.width*(.62+patch*.25))/(.085+coast.tide*.05);
+            if(ridge>0 && patch>-.17) tint(rgb,offset,SAND_RIDGE,fade(clamp(ridge,0,1))*sand*.24);
+          }
         }
-        const bankWidth = detail && riverEdge < 9 ? 5.2 + perlin(u * 7, v * 7, 104) * 4 : 3;
-        if (riverEdge >= 0 && riverEdge < bankWidth && shore > .03) {
-          const wash = fade(1 - riverEdge / bankWidth) * (detail ? .78 : .32) * fade(clamp(shore * 3, 0, 1));
-          for (let k = 0; k < 3; k++) rgb[offset + k] = mix(rgb[offset + k], channels.bankColor[pixel * 3 + k], wash);
+        if (riverEdge >= 0 && riverEdge < 10 && shore > .03) {
+          const bankWidth = detail ? riverBankWidth(profile, perlin(u * 7, v * 7, 104)) : 3;
+          if (riverEdge < bankWidth) {
+            const wash = fade(1 - riverEdge / bankWidth) * (detail ? .78 : .32) * fade(clamp(shore * 3, 0, 1));
+            for (let k = 0; k < 3; k++) rgb[offset + k] = mix(rgb[offset + k], channels.bankColor[pixel * 3 + k], wash);
+          }
         }
         if (detail && waterEdge >= 0 && waterEdge < 14) {
           const patch = perlin(u * 3.6, v * 3.6, 96);
@@ -172,7 +189,7 @@ export function makeShoreline(terrain) {
             tint(rgb, offset, LAKE_GRAVEL, .72 * fade(clamp(1 - waterEdge / (10 + patch * 6), 0, 1)));
           }
           // Dark saturated soil recedes into the dry beach or the grassy bank.
-          const dampWidth = (riverEdge < shorePixels ? 2.85 : 6.5 + coast.marsh * 4) * (1 + patch * .55);
+          const dampWidth = (riverEdge < shorePixels ? 2.85 + (profile-128)/127*.9 : 6.5 + coast.marsh * 4) * (1 + patch * .55);
           tint(rgb, offset, WET_EARTH, .76 * fade(clamp(1 - waterEdge / dampWidth, 0, 1)));
         }
       }
@@ -198,11 +215,13 @@ export function makeShoreline(terrain) {
       const weight = bankWeight + channelWeight;
       const blend = weight > 0 ? bankWeight / weight : (riverCoverage > 0 ? 0 : 1);
       const riverDepth = fade(clamp((-waterEdge / TERRAIN_TILE_SPAN - 1) / 23, 0, 1));
-      const riverShoal = (1 - fade(clamp(-waterEdge / (Math.min(radius, 16 * TERRAIN_TILE_SPAN) * .57 + 1.3 * TERRAIN_TILE_SPAN), 0, 1))) * .59;
+      const baseRiverShoal = (1 - fade(clamp(-waterEdge / (Math.min(radius, 16 * TERRAIN_TILE_SPAN) * .57 + 1.3 * TERRAIN_TILE_SPAN), 0, 1))) * .59;
+      const riverShoal = profile===128 ? baseRiverShoal : bendShoal(baseRiverShoal,profile);
       const currentTide = radius ? channels.tide[pixel] : 0;
       const bars = detail ? perlin(u * 2.3 + v * 1.2, v * 3.8 - u * 3.6, 98) : 0;
       const shelf = detail ? 1 - fade(clamp(-waterEdge / (14 + bars * 7), 0, 1)) : 0;
-      const sediment = detail && !lake ? coast.tide * (.27 + bars * .23 + shelf * .32) * (1 - depth) : 0;
+      const plume = detail && radius ? (1-blend)*blend*4*(1-depth) : 0;
+      const sediment = detail ? clamp((lake ? .08*plume : coast.tide * (.27 + bars * .23 + shelf * .32) * (1 - depth) + .14*plume),0,.7) : 0;
       const grain = waterGrain(u * TERRAIN_TILE_SPAN, v * TERRAIN_TILE_SPAN) + bars * 10;
       const shoreTexture = brightness * .42 * (1 - fade(clamp(Math.abs(shore) / 1.5, 0, 1)));
       for (let k = 0; k < 3; k++) {
@@ -220,3 +239,4 @@ export function makeShoreline(terrain) {
     },
   };
 }
+

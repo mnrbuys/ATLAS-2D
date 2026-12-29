@@ -1,3 +1,4 @@
+import { cascadeSegments, paintCascade } from "./cascade.js";
 import { makeFoamFlow } from "./foam-flow.js";
 import { clearCurrent } from "./river-surface.js";
 import { clamp, hash, mix, perlin } from "../math.js";
@@ -155,7 +156,8 @@ export function makeRapids(rapids, water) {
     for(const site of sites){
       if(site.right<left||site.left>right||site.bottom<top||site.top>bottom)continue;
       site.waves??=rapidBreakers(site,water);
-      if(site.waves.length)visit?.(site);
+      site.cascade??=cascadeSegments(site,water);
+      if(site.waves.length || site.cascade.length)visit?.(site);
       waves.push(...site.waves);
     }
     return waves;
@@ -179,12 +181,17 @@ export function makeRapids(rapids, water) {
     },
     paint(ctx,bounds,tier){
       // Never stamp a fixed white layer underneath the moving foam.
-      const waves=visible(bounds,tier===2 ? null : site=>{
-        if(!textures.has(site)){
-          textures.set(site,foamTexture(site.waves,water));
-          if(textures.size>32)textures.delete(textures.keys().next().value);
+      const waves=visible(bounds,site=>{
+        if(tier!==2 && site.waves.length){
+          if(!textures.has(site)){
+            textures.set(site,foamTexture(site.waves,water));
+            if(textures.size>32)textures.delete(textures.keys().next().value);
+          }
+          textures.get(site)(ctx);
         }
-        textures.get(site)(ctx);
+        // Keep the step visible on static terrain; animate the falling sheet
+        // in the existing ambient overlay at maximum detail only.
+        paintCascade(ctx,site.cascade,0,tier===2?"lip":"all");
       });
       if(!waves.length)return;
       ctx.save();
@@ -203,7 +210,14 @@ export function makeRapids(rapids, water) {
     prepareFoam(bounds,bridgeAt){
       const frames=[];
       visible(bounds,site=>{
-        if(!flowing.has(site))flowing.set(site,foamTexture(site.waves,water,bridgeAt));
+        if(!flowing.has(site)){
+          const foam=site.waves.length?foamTexture(site.waves,water,bridgeAt):null;
+          const sheet=cascadeSegments(site,water,bridgeAt);
+          flowing.set(site,(ctx,seconds)=>{
+            foam?.(ctx,seconds);
+            paintCascade(ctx,sheet,seconds,"flow");
+          });
+        }
         frames.push(flowing.get(site));
       });
       // Keep the live pixel buffers only for the current close-up.
@@ -235,3 +249,4 @@ export function makeRapids(rapids, water) {
     },
   };
 }
+
