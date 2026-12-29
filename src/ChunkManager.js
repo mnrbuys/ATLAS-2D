@@ -121,7 +121,7 @@ export class ChunkManager {
     const structureWorld = world.addChild(new pixi.Container());
     this.structures = createBuildingRenderer(pixi, structureWorld, buildingManager, memory);
     // BuildingRenderer creates selection, depth-sorted objects, then placement preview.
-    this.drawDepthFoliage = makeDepthFoliage(pixi, structureWorld.children[1]);
+    this.drawDepthFoliage = makeDepthFoliage(pixi, structureWorld.children[1], memory);
     const paths = makeFootpaths(buildingManager, roadManager, roadLayer, waterways, landAt);
     fieldManager.path = paths;
     this.villagers = createVillagerRenderer(pixi, structureWorld.children[1], paths, this.fieldRenderer.walkerDepth, memory);
@@ -241,3 +241,4 @@ export class ChunkManager {
     return {count, pending: pending || seasonalPending, basePending: pending, tier};
   }
 }
+
