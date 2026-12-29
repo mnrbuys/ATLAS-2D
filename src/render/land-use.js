@@ -1,4 +1,5 @@
 import { hash, mix } from "../math.js";
+import { fieldRowStyle } from "./landscape-material.js";
 import { polygon } from "./chunk-surface.js";
 
 // `points` is the plot outline (any number of corners). Plough rows are laid
@@ -23,14 +24,17 @@ export function paintFieldRows(context, field, season) {
     const ay = mix(a[1], d[1], t);
     const bx = mix(b[0], c[0], t);
     const by = mix(b[1], c[1], t);
-    const curve = (hash(seed, row, 44) - .5) * 2.6;
+    const style = fieldRowStyle(seed,row);
+    const curve = (hash(seed, row, 44) - .5) * 2.6 + style.bend;
     context.beginPath();
     context.moveTo(ax, ay);
     context.quadraticCurveTo((ax + bx) * .5, (ay + by) * .5 + curve, bx, by);
     context.strokeStyle = row % 4 ? shadow + "9b" : sun + "ac";
-    context.lineWidth = .6 + hash(seed, row, 55) * .7;
+    context.lineWidth = (.6 + hash(seed, row, 55) * .7) * style.width;
+    context.globalAlpha = style.alpha;
     context.stroke();
   }
+  context.globalAlpha = 1;
   const [left, top, right, bottom] = field.bounds;
   for (let iy = Math.floor(top); iy < bottom; iy += 2) {
     for (let ix = Math.floor(left); ix < right; ix += 2) {
@@ -64,3 +68,4 @@ export function paintFieldRows(context, field, season) {
   context.fillStyle = "#695940";
   context.fillRect(x - .4, y - .3, .8, .65);
 }
+

@@ -79,7 +79,7 @@ export function soilAt(x, y, kind) {
 
 // Adjust the RGB texel at data[index..index+2] in place.
 // `winter` softens everything (snow already covers the ground).
-export function varyGround(data, index, x, y, kind, close, wear = 0, winter = false) {
+export function varyGround(data, index, x, y, kind, close, wear = 0, winter = false, detail = 0) {
   if (!kind && !wear) return;
   const k = kind ?? OPEN;
   const damp = winter ? .4 : 1;
@@ -115,7 +115,7 @@ export function varyGround(data, index, x, y, kind, close, wear = 0, winter = fa
     const speck = close ? (hash(Math.floor(x), Math.floor(y), 641) - .5) * 10 * wear : 0;
     r = mix(r, TRAMPLED[0], w) + speck; g = mix(g, TRAMPLED[1], w) + speck; b = mix(b, TRAMPLED[2], w) + speck * .7;
   }
-  data[index] = r; data[index + 1] = g; data[index + 2] = b;
+  data[index] = r + detail; data[index + 1] = g + detail; data[index + 2] = b + detail;
 }
 
 // Convenience for callers working in world coordinates.
@@ -124,3 +124,4 @@ export function wearAtWorld(x, y, sites, close) {
   const [u, v] = unproject(x, y);
   return wearAt(u, v, sites, x, y, close);
 }
+

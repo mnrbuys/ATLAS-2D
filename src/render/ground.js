@@ -1,8 +1,9 @@
 import { paintWaterDetail } from "./water-detail.js";
-import { BIOME_PALETTES, Biome, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_HEIGHT, TERRAIN_TILE_WIDTH, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
+import { BIOME_PALETTES, Biome, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_HEIGHT, TERRAIN_TILE_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
 import { clamp, fade, hash, mix, perlin } from "../math.js";
 import { tintSeasonalLand } from "./seasonal.js";
-import { groundKind, varyGround, wearAt } from "./ground-variation.js";
+import { varyGround, wearAt } from "./ground-variation.js";
+import { blendedGroundKind, localLandShade, materialDetail } from "./landscape-material.js";
 import { lakeDepth, OPEN_WATER, paintWater, seaDepth, SHORE_UNITS, WATER_SURFACE } from "../world/water-material.js";
 
 // The overview keeps the cartographic swatches. The close view uses these
@@ -87,7 +88,7 @@ function paintBaseMaterial(terrain, index, biome, u, v, data, offset) {
   const base = LAND_MATERIALS[biome] ?? (biome === Biome.ESTUARY ? [79, 116, 109] : OPEN_WATER);
   const depth = land ? 0 : Math.exp(-terrain.seaDepth[index] / 86);
   const light = land ? perlin(u / 13, v / 13, 36) * 10 + (hash(u, v, 36) - .5) * 4 : depth * 11;
-  const shade = terrain.lake[index] ? 0 : terrain.hillshade[index];
+  const shade = terrain.lake[index] ? 0 : localLandShade(terrain, index, Math.floor(u / TERRAIN_TILE_SPAN), Math.floor(v / TERRAIN_TILE_SPAN));
   const altitude = land ? fade(clamp((terrain.elevation[index] - 240) / 610, 0, 1)) : 0;
   for (let k = 0; k < 3; k++) {
     const material = base[k] + altitude * ALTITUDE_TINT[k];
@@ -149,6 +150,7 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
     const width = rightTile - leftTile + 1;
     const pigments = new Uint8Array(width * (bottomTile - topTile + 1) * 3);
     const base = new Uint8ClampedArray(pigments.length);
+    const biomes = new Uint8Array(pigments.length / 3);
     const tinted = season && season !== "spring" ? new Uint8ClampedArray(base.length) : base;
     for (let v = topTile; v <= bottomTile; v++) {
       for (let u = leftTile; u <= rightTile; u++) {
@@ -156,6 +158,7 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         const cell = (v - topTile) * width + u - leftTile;
         const offset = cell * 3;
         const biome = terrain.biomeAt(u, v);
+        biomes[cell] = biome;
         pigments.set(TEXTURES[biome] ?? DEFAULT_TEXTURE, offset);
         if (i < 0) base.set(OPEN_WATER, offset);
         else paintBaseMaterial(terrain, i, biome, u, v, base, offset);
@@ -171,13 +174,14 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         }
       }
     }
-    return {base, tinted, pigments, width, leftTile, topTile};
+    return {base, tinted, pigments, biomes, width, leftTile, topTile};
   }
   const grain = makeGrain();
   const texture = document.createElement("canvas");
   const texels = texture.getContext("2d");
   let waterGrid;
   const coastSample = {};
+  const kindSample = {};
   // Fraction of the four surrounding terrain cells that are dry land.
   function dryFraction(cu, cv) {
     const x = Math.floor(cu), y = Math.floor(cv), a = cu - x, b = cv - y;
@@ -208,7 +212,7 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
     const startY = Math.floor(top / step) * step;
     texture.width = Math.ceil((right - startX) / step) + 1;
     texture.height = Math.ceil((bottom - startY) / step) + 1;
-    const {base, tinted, pigments, width, leftTile, topTile} =
+    const {base, tinted, pigments, biomes, width, leftTile, topTile} =
       materialsFor(season, startX, startY, startX + texture.width * step, startY + texture.height * step);
     const image = texels.createImageData(texture.width, texture.height);
     const count = texture.width * texture.height;
@@ -233,8 +237,9 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         const coastU = px / TERRAIN_TILE_WIDTH + py / TERRAIN_TILE_HEIGHT - .5;
         const coastV = py / TERRAIN_TILE_HEIGHT - px / TERRAIN_TILE_WIDTH - .5;
         const nearest = terrain.sampleIndex(Math.round(coastU), Math.round(coastV));
-        const grain = hash(Math.floor(px / step), Math.floor(py / step), 52) - .5;
-        const su = u + mottle * .45, sv = v + warp * .48;
+        const grain = hash(Math.floor(px / 2), Math.floor(py / 2), 52) - .5;
+        const landWarp = terrain.land[nearest] && !terrain.estuary[nearest] && !terrain.lake[nearest];
+        const su = u + mottle * (landWarp ? .85 : .45), sv = v + warp * (landWarp ? .85 : .48);
         let liquid, brightness;
         if (winter) {
           const snow = snowCover(px, py, coastU, coastV, channels?.edge[pixel]);
@@ -257,9 +262,10 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         const inChannel = channels ? channels.edge[pixel] < .5 : false;
         if (!liquid && !inChannel) {
           const tu = u + leftTile + .5, tv = v + topTile + .5;
-          const kind = groundKind(terrain.biomeAt(Math.floor(tu), Math.floor(tv)));
+          const kind = blendedGroundKind(biomes, width, su, sv, kindSample);
           const wear = worn.length ? wearAt(tu, tv, worn, px, py, close) : 0;
-          varyGround(image.data, index, px, py, kind, close, wear, winter);
+          const detail = close && wear < 1 ? materialDetail(kind, winter, warp, grain) * (1 - wear) : 0;
+          varyGround(image.data, index, px, py, kind, close, wear, winter, detail);
         }
         if (coastU >= 0 && coastV >= 0 && coastU < TERRAIN_WIDTH - 1 && coastV < TERRAIN_HEIGHT - 1) {
           shoreline.paint(coastU, coastV, image.data, index, step, channels, pixel, brightness, close ? waterGrid : null);
@@ -274,3 +280,4 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
     if (close) paintWaterDetail(context, waterGrid, waterways, startX, startY, texture.width, texture.height, step);
   };
 }
+
