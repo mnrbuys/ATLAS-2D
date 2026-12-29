@@ -1,3 +1,4 @@
+import {TextureBudget, TextureCache} from "../render/texture-budget.js";
 import { makeSchoolSurface } from "../render/school-art.js";
 import { makeConstructionSurface, makeBuildersWorkshopSurface } from "../render/construction-art.js";
 import { DIAGONAL_FRAME, PLACEMENT_CELL_SIZE, project, terrainDetailTier, withGroundFrame } from "../world/grid.js";
@@ -95,11 +96,11 @@ function drawEffects({active,wheel,light,ink,effects,phase},seconds){
     ink.circle(x+spark*1.7,y-spark*3.8,.3).fill({color:0xffc46e,alpha:(1-spark)*.8});}
   active.last=seconds;
 }
-export function createBuildingRenderer(pixi,world,manager){
+export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudget()){
   const selection=new pixi.Graphics(),layer=new pixi.Container({sortableChildren:true}),preview=new pixi.Container(),outline=new pixi.Graphics(),entranceMarker=new pixi.Graphics();
   const guide=new pixi.Graphics(),blocked=new pixi.Graphics();
   preview.addChild(guide,outline,blocked,entranceMarker);world.addChild(selection,layer,preview);
-  const entries=new Map(),textures=new Map();
+  const entries=new Map(),textures=new TextureCache(memory,192);
   const pasturePlans=new WeakMap();
   let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2,roadRevision=pastureRoadRevision;
   manager.addEventListener("selection",()=>{dirty=true;});manager.addEventListener("footprintchange",()=>{dirty=true;});
@@ -114,11 +115,19 @@ export function createBuildingRenderer(pixi,world,manager){
     return plan;
   }
   function add(asset,parent){const {surface,texture}=asset,sprite=new pixi.Sprite(texture);
-    sprite.position.set(surface.left,surface.top);sprite.width=surface.width;sprite.height=surface.height;parent.addChild(sprite);asset.users++;return sprite;}
-  function cached(key,draw){let asset=textures.get(key);if(!asset){const surface=draw();asset={surface,texture:pixi.Texture.from(surface.canvas,true),users:0};}
-    textures.delete(key);textures.set(key,asset);return asset;}
-  function discard(sprite,asset){sprite.destroy();asset.users--;}
-  function remove(entry){entry.asset.users--;if(entry.snow)entry.snow.asset.users--;entry.group.destroy({children:true});}
+    sprite.position.set(surface.left,surface.top);sprite.width=surface.width;sprite.height=surface.height;parent.addChild(sprite);return sprite;}
+  function cached(key,draw){
+    return textures.acquire(key,()=>{
+      const surface=draw();
+      return {surface,texture:pixi.Texture.from(surface.canvas,true)};
+    });
+  }
+  function discard(sprite,asset){sprite.destroy();memory.release(asset.texture);}
+  function remove(entry){
+    memory.release(entry.asset.texture);
+    if(entry.snow)memory.release(entry.snow.asset.texture);
+    entry.group.destroy({children:true});
+  }
   function buildingAsset(site,lod,frozen,plan,previewing=false){
     const {type,rotation,waterEdge,waterDepth,stallCanopy,stallSeed}=site;
     const phase=constructionPhase(site);
@@ -243,7 +252,7 @@ export function createBuildingRenderer(pixi,world,manager){
           preview.setChildIndex(entranceMarker,preview.children.length-1);}}
       if(ghost){const [x,y]=project(...buildingOrigin(rect)),{left,top}=ghost.asset.surface;
         ghost.sprite.position.set(x+left,y+top);ghost.sprite.alpha=.66;ghost.sprite.tint=placement.reason?0xff9e92:0xb3f0b3;}
-      for(const [key,asset] of textures){if(textures.size<=192)break;if(asset.users>0)continue;textures.delete(key);asset.texture.destroy(true);}
+      textures.trim();
       const color=placement?.reason?0xff7669:0xace182;
       drawFootprint(outline,rect,color,.32,2/camera.zoom);drawPreviewGrid(placement?.grid,camera.zoom);
       drawEntrance(placement,camera.zoom);return lod;

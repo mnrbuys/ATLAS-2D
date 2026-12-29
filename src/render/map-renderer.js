@@ -1,3 +1,4 @@
+import {TextureBudget, TextureCache} from "./texture-budget.js";
 import {chunkStats} from "../performance-stats.js";
 import {measure} from "../performance-timings.js";
 import { buildingLOD } from "../systems/BuildingRenderer.js";
@@ -25,12 +26,13 @@ import { applyPaletteGrade } from "./palette-grade.js";
 export async function createMapRenderer(map, terrain, fieldManager, buildingManager, roadManager) {
   const pixi = await import("../../vendor/pixi.min.mjs");
   let app = new pixi.Application();
+  const memory = new TextureBudget();
   const options = {
     preference: ["webgl", "canvas"],
     autoStart: false,
     antialias: false,
     autoDensity: true,
-    resolution: Math.min(window.devicePixelRatio || 1, 2),
+    resolution: Math.min(window.devicePixelRatio || 1, memory.profile.dpr),
     failIfMajorPerformanceCaveat: true,
     background: OPEN_WATER.reduce((rgb, channel) => (rgb << 8) | channel, 0),
   };
@@ -67,13 +69,14 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   const atlasSprite = new pixi.Sprite(pixi.Texture.from(makeAtlasCanvas(terrain, shoreline, rapids), true));
   atlasSprite.width = MAP_WIDTH * ATLAS_TILE_SIZE;
   atlasSprite.height = MAP_HEIGHT * ATLAS_TILE_SIZE;
+  memory.track(atlasSprite.texture);
   atlas.addChild(atlasSprite);
   const xScale = TILE_WIDTH / (2 * ATLAS_TILE_SIZE);
   const yScale = TILE_HEIGHT / (2 * ATLAS_TILE_SIZE);
   atlas.setFromMatrix(new pixi.Matrix(xScale, yScale, -xScale, yScale));
   world.addChild(atlas);
   const detail = world.addChild(new pixi.Container());
-  const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways, rapids);
+  const chunks = new ChunkManager(pixi, detail, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways, rapids, memory);
   // Harbour works need to know where the water is navigable and how deep.
   buildingManager.setWaterProbe(makeWaterProbe(terrain, waterways));
   // The building renderer's container is the last thing ChunkManager adds.
@@ -85,23 +88,19 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   let currentSubregion = null;
   const home = places.find(place => place.id === "winchester");
   let currentRealm = Math.max(0, realmIndexAt(...unproject(home.x, home.y)));
-  const overlays = new Map();
+  const overlays = new TextureCache(memory, 4);
   let displayedRealm = -1;
   const realmSprite = new pixi.Sprite();
   realmSprite.width = atlasSprite.width;
   realmSprite.height = atlasSprite.height;
   atlas.addChild(realmSprite);
   function showRealm(index) {
-    let texture = overlays.get(index);
-    if (!texture) {
-      texture = pixi.Texture.from(makeRealmOverlay(terrain, index), true);
-      overlays.set(index, texture);
-      if (overlays.size > 4) {
-        const [oldest, old] = overlays.entries().next().value;
-        if (oldest !== index) { overlays.delete(oldest); old.destroy(true); }
-      }
-    }
+    const {texture} = overlays.acquire(index, () => ({
+      texture: pixi.Texture.from(makeRealmOverlay(terrain, index), true)
+    }));
+    if (displayedRealm >= 0) memory.release(realmSprite.texture);
     realmSprite.texture = texture;
+    overlays.trim();
     realmSprite.width = atlasSprite.width;
     realmSprite.height = atlasSprite.height;
   }
@@ -125,26 +124,45 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   const borders = makeRealmBorders(map, realmBorders);
   const atlasSeasons = new Map();
   let atlasOrder = "";
-
-  function drawAtlasSeasons(recipe) {
-    for (const {style} of recipe) {
-      if (atlasSeasons.has(style)) continue;
-      const sprite = new pixi.Sprite(pixi.Texture.from(makeSeasonalAtlas(terrain, style), true));
-      sprite.width = atlasSprite.width;
-      sprite.height = atlasSprite.height;
-      atlas.addChild(sprite);
-      atlasSeasons.set(style, sprite);
+  function drawAtlasSeasons(recipe, allowPaint) {
+    for (const [style, sprite] of atlasSeasons) {
+      if (recipe.some(entry => entry.style === style && entry.alpha > 0)) continue;
+      if (sprite.visible) memory.release(sprite.texture);
+      sprite.visible = false;
+      if (atlas.visible) memory.evict(sprite.texture);
     }
-    const order = recipe.map(({style}) => style).join("/");
+    if (!atlas.visible) return;
+    for (const {style, alpha} of recipe) {
+      if (!(alpha > 0)) continue;
+      let sprite = atlasSeasons.get(style);
+      if (!sprite) {
+        // A transient gap while panning must not trigger a full atlas repaint.
+        if (!allowPaint) continue;
+        atlasOrder = "";
+        sprite = new pixi.Sprite(pixi.Texture.from(makeSeasonalAtlas(terrain, style), true));
+        sprite.width = atlasSprite.width;
+        sprite.height = atlasSprite.height;
+        atlas.addChild(sprite);
+        atlasSeasons.set(style, sprite);
+        memory.track(sprite.texture, () => {
+          atlasOrder = "";
+          atlasSeasons.delete(style);
+          atlas.removeChild(sprite);
+          sprite.destroy({texture: true, textureSource: true});
+        });
+      } else if (!sprite.visible) memory.retain(sprite.texture);
+      sprite.alpha = alpha;
+      sprite.visible = true;
+    }
+    const order = recipe.filter(entry => entry.alpha > 0).map(entry => entry.style).join("/");
     if (order !== atlasOrder) {
-      for (const {style} of recipe) atlas.setChildIndex(atlasSeasons.get(style), atlas.children.length - 1);
+      for (const {style} of recipe) {
+        const sprite = atlasSeasons.get(style);
+        if (sprite?.visible) atlas.setChildIndex(sprite, atlas.children.length - 1);
+      }
+      atlas.setChildIndex(realmSprite, atlas.children.length - 1);
       atlasOrder = order;
     }
-    for (const [style, sprite] of atlasSeasons) {
-      sprite.alpha = recipe.find(entry => entry.style === style)?.alpha ?? 0;
-      sprite.visible = sprite.alpha > 0;
-    }
-    atlas.setChildIndex(realmSprite, atlas.children.length - 1);
   }
 
   function animateBuildings(camera, now) {
@@ -155,7 +173,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   let pending=false;
   return {
     diagnostics(camera){
-      return {...chunkStats(chunks),pending,tier:Number(map.dataset.lod??-1),
+      return {...chunkStats(chunks),...memory.stats(),pending,tier:Number(map.dataset.lod??-1),
         backend:app.renderer.name??app.renderer.constructor.name,
         buildings:structureLayer.visible?chunks.structures.visibleCount():0,
         villagers:structureLayer.visible?chunks.villagers.visibleCount(camera):0};
@@ -207,7 +225,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       const result = measure("Map: terrain chunks",()=>chunks.draw(camera, detailOpacity, recipe));
       pending=result.pending;
       atlas.visible = detailOpacity < 1 || result.basePending;
-      if (detailOpacity < 1) drawAtlasSeasons(recipe);
+      drawAtlasSeasons(atlas.visible ? recipe : [], detailOpacity < 1);
       realmSprite.alpha = 1 - detailOpacity;
       structureLayer.alpha = detailOpacity;
       structureLayer.visible = detailOpacity > .01;
@@ -218,6 +236,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       map.dataset.fieldLod = String(chunks.fieldRenderer.lod);
       map.dataset.buildingLod = String(measure("Map: buildings",()=>chunks.structures.draw(camera, snow, placement)));
       animateBuildings(camera, now);
+      memory.trim();
       app.render();
       motion.refresh(camera, animate, result.tier);
       return result;

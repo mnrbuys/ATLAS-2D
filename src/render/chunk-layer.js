@@ -13,7 +13,9 @@ export function chunkBudget(now = () => performance.now()) {
 }
 
 export class ChunkLayer {
-  constructor(pixi, parent, makeSurface, unusedLimit) {
+  constructor(pixi, parent, makeSurface, unusedLimit, memory, pool) {
+    this.memory = memory;
+    this.pool = pool;
     this.pixi = pixi;
     this.container = new pixi.Container();
     this.makeSurface = makeSurface;
@@ -30,8 +32,13 @@ export class ChunkLayer {
       if (!sprite) continue;
       if (active) this.container.removeChild(sprite);
       this.active.delete(key);
-      this.inactive.delete(key);
-      sprite.destroy({texture: true, textureSource: true});
+      if (this.memory) {
+        if (active) this.memory.release(sprite.texture);
+        this.memory.evict(sprite.texture);
+      } else {
+        this.inactive.delete(key);
+        sprite.destroy({texture: true, textureSource: true});
+      }
     }
   }
 
@@ -51,18 +58,27 @@ export class ChunkLayer {
       this.container.removeChild(sprite);
       this.active.delete(key);
       this.inactive.set(key, sprite);
+      this.memory?.release(sprite.texture);
     }
     for (const [key, location] of wanted ?? []) {
       if (this.active.has(key)) continue;
       let sprite = this.inactive.get(key);
       if (sprite) {
+        this.memory?.retain(sprite.texture);
         this.inactive.delete(key);
       } else {
         if (built >= buildLimit || !budget.take()) continue;
         const surface = this.makeSurface(...location);
         built++;
         const texture = this.pixi.Texture.from(surface.canvas, true);
-        sprite = new this.pixi.Sprite(texture);
+        sprite = this.pool?.sprites.pop() ?? new this.pixi.Sprite(texture);
+        sprite.texture = texture;
+        const canvas = surface.canvas;
+        this.memory?.track(texture, () => {
+          this.inactive.delete(key);
+          if (this.pool) this.pool.recycle(sprite, canvas, this.pixi.Texture.EMPTY);
+          else sprite.destroy({texture: true, textureSource: true});
+        });
         if (surface.plants) sprite.plants = surface.plants;
         if (surface.grass) sprite.grass = surface.grass;
         sprite.position.set(surface.left, surface.top);
@@ -75,15 +91,15 @@ export class ChunkLayer {
         this.container.removeChild(previous);
         this.active.delete(alternate);
         this.inactive.set(alternate, previous);
+        this.memory?.release(previous.texture);
         fallbacks?.delete(alternate);
       }
       this.container.addChild(sprite);
       this.active.set(key, sprite);
     }
     while (this.inactive.size > this.unusedLimit) {
-      const [key, sprite] = this.inactive.entries().next().value;
-      this.inactive.delete(key);
-      sprite.destroy({texture: true, textureSource: true});
+      const key = this.inactive.keys().next().value;
+      this.invalidate([key]);
     }
     return this.active.size - (fallbacks?.size ?? 0);
   }

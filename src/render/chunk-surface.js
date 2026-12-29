@@ -21,7 +21,7 @@ export function polygon(context, points, fill, stroke) {
 
 // Clip at the actual chunk footprint rather than overlapping adjacent seasonal
 // rasters. The former two-world-unit bleed produced faint white winter seams.
-export function makeChunkSurface(chunkU, chunkV, resolution, chunkSize = CHUNK_SIZE) {
+export function makeChunkSurface(chunkU, chunkV, resolution, chunkSize = CHUNK_SIZE, canvas = document.createElement("canvas")) {
   const [x, y] = project(chunkU * chunkSize, chunkV * chunkSize);
   const halfWidth = chunkSize * TILE_WIDTH / 2;
   const halfHeight = chunkSize * TILE_HEIGHT / 2;
@@ -30,7 +30,6 @@ export function makeChunkSurface(chunkU, chunkV, resolution, chunkSize = CHUNK_S
   const height = halfHeight * 2 + gutter * 2;
   const left = x - halfWidth - gutter;
   const top = y - gutter;
-  const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(width * resolution);
   canvas.height = Math.ceil(height * resolution);
   const context = canvas.getContext("2d");

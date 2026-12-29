@@ -50,3 +50,13 @@ Three fresh processes using the same Linux Node 24.24.0 setup and local rasters 
 Median construction time decreased 39% and median peak RSS decreased 47% from Step 1. Startup still runs synchronously. All 15 public typed arrays matched Step 1 byte for byte by SHA-256 in all three runs. To repeat, run the same benchmark script on each revision with `node tests/terrain-benchmark.mjs --fingerprint` and compare all lines after the timing JSON. Use identical assets and runtime.
 
 The base and seasonal layers share a 5 ms soft budget per draw. Base terrain gets first priority. One synchronous paint can exceed the budget. Cache hits and fallback display continue after it expires. Use `node --test tests/chunk-streaming.test.js` for simulated clock checks. For a browser comparison, repeat the pan scenarios above and inspect slow frames, time to fill the viewport and seasonal catch-up after stopping. The CPU results do not measure these effects.
+
+## Step 3 texture memory
+
+The diagnostics panel and JSON report estimate one RGBA copy for tracked terrain chunks, atlas and realm overlays, buildings and walkers. Terrain MiB is a subset of this total. These estimates exclude other graphics, GPU overhead, duplicate CPU copies and JS objects.
+
+The renderer targets 192 MiB by default. Devices reporting at most 4 GiB of RAM, or at most four logical processors when memory is unknown, use 96 MiB, 75% linear chunk resolution and a 1.5 device pixel ratio cap. Missing both hints preserves normal quality. These are initial tuning values. The renderer evicts least recently released textures first and allows the active scene to exceed the target. Up to four detached chunk sprites and zero-sized canvases are retained for reuse.
+
+Repeat the same pan and zoom path and return to the same scene after each pass. Compare textureMiB, textureCount and idleTextures after streaming settles. Persistent growth across repeated passes warrants investigation. peakTextureMiB and textureEvictions accumulate over the renderer lifetime, including before a sample reset. Check building previews and snow transitions as well as seasonal fades.
+
+Run `node --test tests/texture-budget.test.js` for deterministic checks. With a synthetic 4 MiB target and 1 MiB textures, 1,000 steps across two layers produced 1,996 evictions, six sprite and six canvas creations, and zero tracked bytes after invalidation. These are mock allocation counts. Actual browser memory, image quality and frame times require device testing.

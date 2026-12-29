@@ -1,6 +1,7 @@
 import { createFieldRenderer } from "./systems/FieldRenderer.js";
 import { CHUNK_SIZE, TERRAIN_FADE_END } from "./config.js";
 import { configureInfrastructure } from "./world/infrastructure.js";
+import { TextureBudget, ChunkPool } from "./render/texture-budget.js";
 import { ChunkLayer, chunkBudget } from "./render/chunk-layer.js";
 import { makeChunkSurface } from "./render/chunk-surface.js";
 import { makeGrassPainter } from "./render/grass-cover.js";
@@ -39,7 +40,8 @@ function fieldGroundBounds({u0,v0,u1,v1}) {
 }
 export class ChunkManager {
   #tier = 0;
-  constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways, rapids) {
+  constructor(pixi, world, terrain, shoreline, roads, fieldManager, buildingManager, roadManager, waterways, rapids, memory = new TextureBudget()) {
+    const pool = new ChunkPool();
     const paintGround = makeGroundPainter(terrain, shoreline, waterways);
     this.waterways = waterways;
     this.rapids = rapids;
@@ -69,7 +71,7 @@ export class ChunkManager {
     const paintVegetation = makeVegetationPainter(terrain, waterways, shoreline, roadLayer);
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
       new ChunkLayer(pixi, parent, (u, v, showRoads = true) => {
-        const surface = makeChunkSurface(u, v, resolution, size);
+        const surface = makeChunkSurface(u, v, resolution * memory.profile.scale, size, pool.canvases.pop());
         const {context, bounds} = surface;
         const worn = wornSites(bounds);
         paintGround(context, bounds, step, season, tier === 2, worn);
@@ -111,18 +113,18 @@ export class ChunkManager {
         surface.plants = plants.filter(plant => plant.depthSorted || (tier === 2 && owns(plant)));
         if (tier === 2) surface.grass = grass.filter(owns);
         return surface;
-      }, season ? Math.min(cache, 4) : cache));
+      }, season ? Math.min(cache, 4) : cache, memory, pool));
     this.layers = build(world);
     this.seasonParent = new pixi.Container();
     world.addChild(this.seasonParent);
     this.fieldRenderer = createFieldRenderer(pixi, world, fieldManager, terrain, waterways);
     const structureWorld = world.addChild(new pixi.Container());
-    this.structures = createBuildingRenderer(pixi, structureWorld, buildingManager);
+    this.structures = createBuildingRenderer(pixi, structureWorld, buildingManager, memory);
     // BuildingRenderer creates selection, depth-sorted objects, then placement preview.
     this.drawDepthFoliage = makeDepthFoliage(pixi, structureWorld.children[1]);
     const paths = makeFootpaths(buildingManager, roadManager, roadLayer, waterways, landAt);
     fieldManager.path = paths;
-    this.villagers = createVillagerRenderer(pixi, structureWorld.children[1], paths, this.fieldRenderer.walkerDepth);
+    this.villagers = createVillagerRenderer(pixi, structureWorld.children[1], paths, this.fieldRenderer.walkerDepth, memory);
     this.seasons = new Map();
     this.seasonOrder = "";
     this.seasonLayerFor = style => {
@@ -199,6 +201,7 @@ export class ChunkManager {
       for (let i = 0; i < layers.length; i++) {
         const show = alpha > 0 && i === tier;
         const count = layers[i].sync(show ? wanted : null, opacity < .45 ? 1 : 3, fallbackKey, budget);
+        if (!alpha && layers[i].inactive.size) layers[i].invalidate(layers[i].inactive.keys());
         if (show && count < wanted.size) pending = true;
       }
     }

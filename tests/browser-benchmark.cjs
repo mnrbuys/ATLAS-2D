@@ -35,6 +35,12 @@ async function main(){
       assert.deepEqual(errors,[]);
       assert(data.interval.samples>0&&data.timings.some(x=>x.name==="Total frame CPU"&&x.samples>0));
       assert(Number.isFinite(data.scene.terrainMiB));
+      for(const sample of [start,data.scene]){
+        assert(sample.textureMiB>0 && sample.peakTextureMiB>=sample.textureMiB);
+        assert(sample.textureLimitMiB>0 && Number.isInteger(sample.textureEvictions));
+        assert(sample.textureMiB<=sample.textureLimitMiB || sample.idleTextures===0,
+          "Over budget with evictable textures");
+      }
       if(pan)assert.notEqual(data.scene.x,start.x,"Camera did not pan");
       results.push({run,name,browser:browser.version(),readyMs,start,...data});
       fs.writeFileSync("benchmark-results/results.json",JSON.stringify(results,null,2));

@@ -1,3 +1,4 @@
+import {TextureBudget, TextureCache} from "./texture-budget.js";
 import { DETAIL_THRESHOLD } from "../config.js";
 import { hash, mix } from "../math.js";
 import { BUILDINGS, entranceSegment } from "../systems/BuildingManager.js";
@@ -43,12 +44,19 @@ function positionOnPath(path,distance){
   const i=Math.min(Math.floor(distance),path.length-1),a=path[i],b=path[i+1]??a;
   return a.map((x,j)=>mix(x,b[j],distance-i));
 }
-export function createVillagerRenderer(pixi,layer,findPath,walkerDepth){
-  const figures=new Map(),textures=new Map();let lastTick=null,revision=findPath.revision;
-  function texture(p,frame,lod,action){
+export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=new TextureBudget()){
+  const figures=new Map(),textures=new TextureCache(memory);let lastTick=null,revision=findPath.revision;
+  function updateTexture(state,p,frame,lod,action){
     const female=p.female??(p.gender==='Female'),colour=p.key%6,key=[female,colour,frame,lod,action].join('/');
-    if(!textures.has(key))textures.set(key,pixi.Texture.from(paintWalker(female,colour,frame,lod,action),true));
-    return textures.get(key);
+    if(state.textureKey===key)return;
+    const item=textures.acquire(key,()=>({texture:pixi.Texture.from(paintWalker(female,colour,frame,lod,action),true)}));
+    if(state.textureKey)memory.release(state.sprite.texture);
+    state.sprite.texture=item.texture;
+    state.textureKey=key;
+  }
+  function discard(state){
+    if(state.textureKey)memory.release(state.sprite.texture);
+    state.sprite.destroy();
   }
   function nextLeg(state,p,village){
     const stops=itinerary(p,village);
@@ -108,7 +116,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth){
     const working=state.outdoors&&state.activity&&!task&&!reduced;
     const frame=reduced||(!task&&state.resting&&!working)||lod<2?0:Math.floor((working?tick*3:state.stride*4))%8;
     const action=lod>=2?(task?.carrying && task.slaughter ? "Carcass" : task?.action??(working?state.activity:null)):null;
-    sprite.texture=texture(p,frame,lod,action);
+    updateTexture(state,p,frame,lod,action);
     sprite.alpha=Math.min(1,(zoom-DETAIL_THRESHOLD)*2);
     const scale=height/sprite.texture.height;sprite.scale.set(state.left?-scale:scale,scale);
   }
@@ -202,7 +210,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth){
     const i=Math.min(Math.floor(state.distance),path.length-1),x=path[i][0],tx=path[i+1]?.[0]??x;
     if(tx!==x)state.left=tx<x;
   }
-  function clear(){for(const {sprite} of figures.values())sprite.destroy();figures.clear();lastTick=null;}
+  function clear(){for(const state of figures.values())discard(state);figures.clear();memory.trim();lastTick=null;}
   function update(population,camera,tick,moved){
     if(camera.zoom<=DETAIL_THRESHOLD){if(!figures.size)return false;clear();return true;}
     if(!moved&&tick===lastTick&&revision===findPath.revision)return false;
@@ -221,7 +229,8 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth){
       }
     }
     revision=findPath.revision;let changed=!!visible.size;
-    for(const [p,{sprite}] of figures)if(!visible.has(p)){sprite.destroy();figures.delete(p);changed=true;}
+    for(const [p,state] of figures)if(!visible.has(p)){discard(state);figures.delete(p);changed=true;}
+    memory.trim();
     return changed;
   }
   function pick(camera,x,y){

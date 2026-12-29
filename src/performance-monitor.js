@@ -61,6 +61,8 @@ function mount(){
       "Zoom "+scene.zoom.toFixed(2)+"   LOD "+scene.tier+"   "+scene.backend,
       "Chunks "+scene.active+" active / "+scene.cached+" cached",
       "Terrain "+fmt(scene.terrainMiB)+" MiB est.  Heap "+fmt(heapMiB),
+      "Textures "+fmt(scene.textureMiB)+" / "+scene.textureLimitMiB+" MiB est.",
+      "Peak "+fmt(scene.peakTextureMiB)+" MiB · "+scene.textureEvictions+" evicted",
       "Visible · "+scene.buildings+" buildings / "+scene.villagers+" people",
       "Residents "+scene.population+"   Samples "+interval.samples,
       "Terrain startup "+(scene.terrainMs/1000).toFixed(2)+" s"
