@@ -1,7 +1,10 @@
 import { TIME_SPEEDS } from "../systems/Calendar.js";
 import { CONDITIONS } from "../systems/Weather.js";
+import { createResourceHUD } from "./ResourceHUD.js";
 
 export function createCalendarHUD(container, calendar) {
+  // The settlement stores strip sits beneath the calendar in the header.
+  createResourceHUD();
   const date = container.querySelector("#calendar-date");
   const weather = container.querySelector("#calendar-weather");
   const icon = container.querySelector("#weather-icon");
