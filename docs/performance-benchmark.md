@@ -34,3 +34,19 @@ Three fresh Linux Node 24.24.0 processes using the terrain code at commit `60af0
 | 3 | 190 ms | 20.44 s | 782.7 MiB |
 
 Terrain construction dominated the two measured stages. Profile drainage, relief and biome generation individually before choosing which work to move off the main thread. These figures are specific to this environment and provide no browser FPS measurement.
+
+## Step 2 terrain and streaming
+
+The CPU profile put distance transforms first. These now initialise cells in the forward scan, and signed lake distances reuse the wet-distance buffer. Drainage precomputes neighbour offsets. Hillshade retains a rolling window of horizontal sums instead of two full scratch rasters per scale.
+
+Three fresh processes using the same Linux Node 24.24.0 setup and local rasters produced the following measurements.
+
+| Run | Read and decode | Terrain construction | Peak process RSS |
+| --- | ---: | ---: | ---: |
+| 1 | 653 ms | 12.95 s | 413.3 MiB |
+| 2 | 176 ms | 13.36 s | 415.0 MiB |
+| 3 | 408 ms | 14.70 s | 413.2 MiB |
+
+Median construction time decreased 39% and median peak RSS decreased 47% from Step 1. Startup still runs synchronously. All 15 public typed arrays matched Step 1 byte for byte by SHA-256 in all three runs. To repeat, run the same benchmark script on each revision with `node tests/terrain-benchmark.mjs --fingerprint` and compare all lines after the timing JSON. Use identical assets and runtime.
+
+The base and seasonal layers share a 5 ms soft budget per draw. Base terrain gets first priority. One synchronous paint can exceed the budget. Cache hits and fallback display continue after it expires. Use `node --test tests/chunk-streaming.test.js` for simulated clock checks. For a browser comparison, repeat the pan scenarios above and inspect slow frames, time to fill the viewport and seasonal catch-up after stopping. The CPU results do not measure these effects.

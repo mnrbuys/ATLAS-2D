@@ -43,12 +43,15 @@ function outlineMask() {
 
 // Distances in tenths of a tile. The two passes approximate Euclidean distance with 8 neighbours.
 function distanceTo(mask, value) {
-  const distance = Uint16Array.from(mask, cell => Boolean(cell) === Boolean(value) ? 0 : FAR);
+  const distance = new Uint16Array(mask.length);
+  const target = Boolean(value);
   const w = TERRAIN_WIDTH;
   for (let v = 0; v < TERRAIN_HEIGHT; v++) {
     for (let u = 0; u < w; u++) {
       const i = v * w + u;
-      if (!distance[i]) continue;
+      // Initialise in scan order. All predecessors are already final for this pass.
+      if (Boolean(mask[i]) === target) continue;
+      distance[i] = FAR;
       if (u > 0) distance[i] = Math.min(distance[i], distance[i - 1] + 10);
       if (v > 0) {
         distance[i] = Math.min(distance[i], distance[i - w] + 10);
@@ -240,7 +243,11 @@ export class TerrainGen {
     this.pond = drainage.pond;
     const wetEdge = distanceTo(this.lake, 1);
     const dryEdge = distanceTo(this.lake, 0);
-    this.lakeDistance = Int16Array.from(wetEdge, (value, i) => this.lake[i] ? 5 - dryEdge[i] : Math.min(value - 5, 32767));
+    // The unsigned wet-distance buffer is no longer needed after conversion.
+    this.lakeDistance = new Int16Array(wetEdge.buffer);
+    for (let i = 0; i < CELL_COUNT; i++) {
+      this.lakeDistance[i] = this.lake[i] ? 5 - dryEdge[i] : Math.min(wetEdge[i] - 5, 32767);
+    }
     const curve = makeChannelCurves(this.channel, this.downstream, this.flow, this.land, this.lake, this.pond, this.riverGuides);
     this.channelCurve = index => curve(index).map(([u, v]) => [u * TERRAIN_TILE_SPAN, v * TERRAIN_TILE_SPAN]);
     this.biome = new Uint8Array(CELL_COUNT);

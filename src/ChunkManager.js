@@ -1,7 +1,7 @@
 import { createFieldRenderer } from "./systems/FieldRenderer.js";
 import { CHUNK_SIZE, TERRAIN_FADE_END } from "./config.js";
 import { configureInfrastructure } from "./world/infrastructure.js";
-import { ChunkLayer } from "./render/chunk-layer.js";
+import { ChunkLayer, chunkBudget } from "./render/chunk-layer.js";
 import { makeChunkSurface } from "./render/chunk-surface.js";
 import { makeGrassPainter } from "./render/grass-cover.js";
 import { makeGroundPainter } from "./render/ground.js";
@@ -179,7 +179,7 @@ export class ChunkManager {
   }
   motionPlants() {return this.motionData("plants").filter(plant => !plant.depthSorted);}
   motionGrass() {return this.motionData("grass");}
-  drawSeasons(wanted, tier, opacity, recipe, fallbackKey) {
+  drawSeasons(wanted, tier, opacity, recipe, fallbackKey, budget) {
     const active = opacity > 0 ? recipe : [];
     for (const {style} of active) this.seasonLayerFor(style);
     const order = active.map(({style}) => style).join("/");
@@ -198,7 +198,7 @@ export class ChunkManager {
       parent.alpha = alpha * opacity;
       for (let i = 0; i < layers.length; i++) {
         const show = alpha > 0 && i === tier;
-        const count = layers[i].sync(show ? wanted : null, opacity < .45 ? 1 : 3, fallbackKey);
+        const count = layers[i].sync(show ? wanted : null, opacity < .45 ? 1 : 3, fallbackKey, budget);
         if (show && count < wanted.size) pending = true;
       }
     }
@@ -221,18 +221,19 @@ export class ChunkManager {
     const fallbackKey = showRoads ? atlasChunkKey : undefined;
     const wanted = centerFirst(chunksFor(bounds, size, showRoads), camera, size);
     const layer = this.layers[tier];
-    const count = layer.sync(wanted, tier === 2 ? 2 : 3, fallbackKey);
+    const budget = chunkBudget();
+    const count = layer.sync(wanted, tier === 2 ? 2 : 3, fallbackKey, budget);
     const pending = count < wanted.size;
     layer.container.alpha = opacity;
     for (let index = 0; index < this.layers.length; index++) {
       if (index === tier) continue;
       const fallback = this.layers[index];
-      fallback.sync(pending && index < tier ? chunksFor(bounds, STYLES[index].size, showRoads) : null, 0, fallbackKey);
+      fallback.sync(pending && index < tier ? chunksFor(bounds, STYLES[index].size, showRoads) : null, 0, fallbackKey, budget);
       fallback.container.alpha = opacity;
     }
     const ready = pending ? new Map([...wanted].filter(([key]) => layer.active.has(key)
       || (fallbackKey && layer.active.has(fallbackKey(key))))) : wanted;
-    const seasonalPending = this.drawSeasons(ready, tier, opacity, recipe, fallbackKey);
+    const seasonalPending = this.drawSeasons(ready, tier, opacity, recipe, fallbackKey, budget);
     this.drawDepthFoliage(this.layers,tier,opacity,bounds,this.seasons,recipe,this.buildingManager.buildings);
     return {count, pending: pending || seasonalPending, basePending: pending, tier};
   }

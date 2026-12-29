@@ -9,32 +9,44 @@ const SHADOW_STEPS = [2, 4, 7, 11, 17, 26, 38, 54, 78];
 
 function smoothLand(terrain, radius) {
   const { land, elevation } = terrain;
-  const totals = new Float32Array(land.length);
-  const weights = new Float32Array(land.length);
+  // Keep only the rows needed by the vertical kernel, preserving Float32
+  // rounding and the original accumulation order along both axes.
+  const rows = 2 * radius + 1;
+  const totals = new Float32Array(rows * TERRAIN_WIDTH);
+  const weights = new Float32Array(totals.length);
   const result = new Float32Array(land.length);
-  for (let v = 0; v < TERRAIN_HEIGHT; v++) {
-    for (let u = 0; u < TERRAIN_WIDTH; u++) {
-      const i = v * TERRAIN_WIDTH + u;
-      for (let dx = -radius; dx <= radius; dx++) {
-        if (u + dx < 0 || u + dx >= TERRAIN_WIDTH || !land[i + dx]) continue;
-        const weight = radius + 1 - Math.abs(dx);
-        totals[i] += elevation[i + dx] * weight;
-        weights[i] += weight;
+  for (let row = 0; row < TERRAIN_HEIGHT + radius; row++) {
+    if (row < TERRAIN_HEIGHT) {
+      const start = (row % rows) * TERRAIN_WIDTH;
+      totals.fill(0, start, start + TERRAIN_WIDTH);
+      weights.fill(0, start, start + TERRAIN_WIDTH);
+      for (let u = 0; u < TERRAIN_WIDTH; u++) {
+        const i = row * TERRAIN_WIDTH + u;
+        const end = Math.min(radius, TERRAIN_WIDTH - 1 - u);
+        for (let dx = Math.max(-radius, -u); dx <= end; dx++) {
+          if (!land[i + dx]) continue;
+          const weight = radius + 1 - Math.abs(dx);
+          totals[start + u] += elevation[i + dx] * weight;
+          weights[start + u] += weight;
+        }
       }
     }
-  }
-  for (let v = 0; v < TERRAIN_HEIGHT; v++) {
+    const v = row - radius;
+    if (v < 0) continue;
+    const first = Math.max(0, v - radius);
+    const last = Math.min(row, TERRAIN_HEIGHT - 1);
     for (let u = 0; u < TERRAIN_WIDTH; u++) {
       const i = v * TERRAIN_WIDTH + u;
       if (!land[i]) continue;
       let total = 0;
       let weight = 0;
-      for (let dy = -radius; dy <= radius; dy++) {
-        if (v + dy < 0 || v + dy >= TERRAIN_HEIGHT) continue;
-        const next = i + dy * TERRAIN_WIDTH;
-        const factor = radius + 1 - Math.abs(dy);
+      let next = (first % rows) * TERRAIN_WIDTH + u;
+      for (let y = first; y <= last; y++) {
+        const factor = radius + 1 - Math.abs(y - v);
         total += totals[next] * factor;
         weight += weights[next] * factor;
+        next += TERRAIN_WIDTH;
+        if (next >= totals.length) next -= totals.length;
       }
       result[i] = total / weight;
     }

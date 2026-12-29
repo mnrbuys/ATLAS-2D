@@ -55,6 +55,8 @@ class FloodQueue {
 
 export function routeWater(land, elevation, moisture, coast, cover, tides, guides) {
   const width = TERRAIN_WIDTH;
+  // Preserve grade tie-breaking order, with cardinal neighbours first.
+  const offsets = OFFSETS.map(([dx, dy]) => dx + dy * width);
   const total = land.length;
   const filled = new Float32Array(elevation);
   for (const [index, height] of guides?.elevations ?? []) filled[index] = height;
@@ -70,9 +72,9 @@ export function routeWater(land, elevation, moisture, coast, cover, tides, guide
     const route = guides?.courses.get(index);
     if (route && land[route.next]) continue;
     let outlet = route?.next ?? -1;
-    for (const [dx, dy] of OFFSETS) {
+    for (let direction = 0; direction < offsets.length; direction++) {
       if (outlet !== -1) break;
-      const neighbour = index + dx + dy * width;
+      const neighbour = index + offsets[direction];
       if (land[neighbour]) continue;
       outlet = neighbour;
       break;
@@ -86,8 +88,8 @@ export function routeWater(land, elevation, moisture, coast, cover, tides, guide
   while (queue.size) {
     const index = queue.pop();
     order[count++] = index;
-    for (const [dx, dy] of OFFSETS) {
-      const neighbour = index + dx + dy * width;
+    for (let direction = 0; direction < offsets.length; direction++) {
+      const neighbour = index + offsets[direction];
       if (!land[neighbour] || visited[neighbour]) continue;
       visited[neighbour] = 1;
       // A small spill gradient drains flats and eliminates cycles through filled basins.
@@ -109,9 +111,9 @@ export function routeWater(land, elevation, moisture, coast, cover, tides, guide
       continue;
     }
     let bestGrade = 0;
-    for (const [dx, dy] of OFFSETS) {
-      const neighbour = index + dx + dy * width;
-      const grade = (filled[index] - filled[neighbour]) / (dx && dy ? Math.SQRT2 : 1);
+    for (let direction = 0; direction < offsets.length; direction++) {
+      const neighbour = index + offsets[direction];
+      const grade = (filled[index] - filled[neighbour]) / (direction >= 4 ? Math.SQRT2 : 1);
       if (!(grade > bestGrade)) continue;
       downstream[index] = neighbour;
       bestGrade = grade;

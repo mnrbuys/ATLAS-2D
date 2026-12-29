@@ -1,3 +1,17 @@
+// A paint is synchronous. Always allow one miss to make progress, then
+// check the shared deadline before starting another base or seasonal paint.
+export function chunkBudget(now = () => performance.now()) {
+  const deadline = now() + 5;
+  let started = false;
+  return {
+    take() {
+      if (started && now() >= deadline) return false;
+      started = true;
+      return true;
+    }
+  };
+}
+
 export class ChunkLayer {
   constructor(pixi, parent, makeSurface, unusedLimit) {
     this.pixi = pixi;
@@ -21,18 +35,19 @@ export class ChunkLayer {
     }
   }
 
-  sync(wanted, buildLimit = 3, fallbackKey) {
+  sync(wanted, buildLimit = 3, fallbackKey, budget = chunkBudget()) {
     this.container.visible = Boolean(wanted);
-    const deadline = performance.now() + 14;
-    const fallbacks = new Set();
+    let fallbacks;
     if (wanted && fallbackKey) {
       for (const key of wanted.keys()) {
-        if (!this.active.has(key)) fallbacks.add(fallbackKey(key));
+        if (this.active.has(key)) continue;
+        const alternate = fallbackKey(key);
+        if (this.active.has(alternate)) (fallbacks ??= new Set()).add(alternate);
       }
     }
     let built = 0;
     for (const [key, sprite] of this.active) {
-      if (wanted?.has(key) || fallbacks.has(key)) continue;
+      if (wanted?.has(key) || fallbacks?.has(key)) continue;
       this.container.removeChild(sprite);
       this.active.delete(key);
       this.inactive.set(key, sprite);
@@ -43,7 +58,7 @@ export class ChunkLayer {
       if (sprite) {
         this.inactive.delete(key);
       } else {
-        if (built >= buildLimit || (built && performance.now() >= deadline)) continue;
+        if (built >= buildLimit || !budget.take()) continue;
         const surface = this.makeSurface(...location);
         built++;
         const texture = this.pixi.Texture.from(surface.canvas, true);
@@ -60,7 +75,7 @@ export class ChunkLayer {
         this.container.removeChild(previous);
         this.active.delete(alternate);
         this.inactive.set(alternate, previous);
-        fallbacks.delete(alternate);
+        fallbacks?.delete(alternate);
       }
       this.container.addChild(sprite);
       this.active.set(key, sprite);
@@ -70,6 +85,6 @@ export class ChunkLayer {
       this.inactive.delete(key);
       sprite.destroy({texture: true, textureSource: true});
     }
-    return this.active.size - [...fallbacks].filter(key => this.active.has(key)).length;
+    return this.active.size - (fallbacks?.size ?? 0);
   }
 }
