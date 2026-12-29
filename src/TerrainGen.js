@@ -7,6 +7,7 @@ import { buildRiverGuides } from "./world/river-guides.js";
 import { restoreThamesEstuary } from "./world/thames-estuary.js";
 import { restoreSevernEstuary } from "./world/severn-estuary.js";
 import { restoreClydeEstuary } from "./world/clyde-estuary.js";
+import { restoreMerseyEstuary } from "./world/mersey-estuary.js";
 import { hasElevation } from "./world/elevation.js";
 import { addFineRelief } from "./world/fine-relief.js";
 import { makeHillshade } from "./world/hillshade.js";
@@ -160,6 +161,8 @@ const valleyProfiles = [
     [-3.43, 56.40, 8], [-3.20, 56.38, 2], [-2.98, 56.44, 0]], // Tay
   [[-4.27, 57.00, 290], [-4.06, 57.08, 222], [-3.97, 57.18, 113], [-3.67, 57.25, 68],
     [-3.50, 57.43, 31], [-3.20, 57.56, 9], [-3.09, 57.67, 0]], // Spey
+  [[-2.16, 53.41, 40], [-2.23, 53.42, 30], [-2.42, 53.44, 14], [-2.59, 53.39, 5],
+    [-2.735, 53.344, 1], [-2.85, 53.335, 0]], // Mersey
 ].map(profile => profile.map(([lon, lat, height]) => [...geoToTerrain(lon, lat), height]));
 
 function carveValleys(elevation, land, heights) {
@@ -225,6 +228,7 @@ export class TerrainGen {
       restoreThamesEstuary(this.land, heights, cover),
       restoreSevernEstuary(this.land, heights, cover),
       restoreClydeEstuary(this.land, heights, cover),
+      restoreMerseyEstuary(this.land, heights, cover),
     ];
     this.coast = distanceTo(this.land, 0);
     this.seaDepth = distanceTo(this.land, 1);
