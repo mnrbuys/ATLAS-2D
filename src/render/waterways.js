@@ -4,6 +4,7 @@ import { NAVIGABLE_FLOW } from "../world/drainage.js";
 import { riverHalfWidth } from "../world/channel-width.js";
 import { joinWaterEdges, SHORE_UNITS } from "../world/water-material.js";
 
+import { bankProfile, bendAt, currentWeight, mouthCurrentWeight } from "./water-landscape.js";
 import { project } from "../world/grid.js";
 import { reedClump } from "./shore-detail.js";
 import { paintRiverPebble } from "./rocks.js";
@@ -62,7 +63,7 @@ function ribbonPoints(terrain, shoreline, index, hasUpstream) {
     const inlet = 1 - fade(clamp(Math.abs(lakeEdge) / .68, 0, 1));
     points.push({
       x: pointX, y: pointY,
-      nx, ny, bank: fade(clamp((Math.min(coast.distance, lakeEdge) + .08) / .55, 0, 1)),
+      nx, ny, basin: Math.min(coast.distance,lakeEdge) < 0, bank: fade(clamp((Math.min(coast.distance, lakeEdge) + .08) / .55, 0, 1)),
       width: Math.max(.8 * TERRAIN_TILE_SPAN, width * (1 + fray * .23) + inlet * Math.min(10, width * .40)),
     });
   }
@@ -78,21 +79,23 @@ function decorateBanks(context, reaches, tier, distance, moving, inField) {
     for (let i = 0; i < points.length - 1; i += stride) {
       const point = points[i];
       if (point.bank < .45) continue;
-      const gravel = kind === Bank.ROCK ? .68 : kind === Bank.GRASS ? .11 : .19;
-      const count = detail ? 8 + Math.round(gravel * 8) : 4;
+      const baseGravel = kind === Bank.ROCK ? .68 : kind === Bank.GRASS ? .11 : .19;
+      const count = detail ? 8 + Math.round(baseGravel * 8) : 4;
       for (let j = 0; j < count; j++) {
         const seed = i * 17 + j;
         const sample = hash(index, seed, 121);
         if (sample < (detail ? .21 : .34)) continue;
         const offset = hash(index, seed, 123);
-        const spread = point.width + offset ** 1.35 * (BANKS[kind].width + 2.5) - .32;
         const side = j % 2 ? -1 : 1;
+        const deposit = point.bend * side;
+        const gravel = clamp(baseGravel+Math.max(0,-deposit)*.25+Math.max(0,deposit)*.10,0,.9);
+        const spread = point.width + offset ** 1.35 * (BANKS[kind].width + 2.5 + deposit*2.5) - .32;
         const along = (hash(index, seed, 132) - .5) * 7;
         const x = point.x + point.nx * spread * side - point.ny * along;
         const y = point.y + point.ny * spread * side + point.nx * along;
         const edge = distance(x, y);
         if (edge < (detail ? -.88 : -.15) || inField?.(x, y)) continue;
-        if (reeds && j < 4 && sample > .68 && edge > .65) {
+        if (reeds && j < 4 && sample > .68 - Math.max(0,deposit)*.17 && edge > .65 && deposit>-.65) {
           reedClump(context, x, y, index + seed, .47 + sample * .45, detail, moving);
         } else if (sample < 1 - gravel * .92) {
           // Fine sediment reads as a continuous deposit, with little exposed gravel.
@@ -170,6 +173,7 @@ function distanceFromReach(x, y, reach, distance, sample) {
       sample.tidal = mix(reach.tideStart, reach.tideEnd, (i - 1 + t) / (points.length - 1));
       sample.gravel = reach.kind === Bank.ROCK;
       sample.reeds = reach.reeds;
+      sample.reachIndex = reach.index;
     }
   }
   return distance;
@@ -192,7 +196,7 @@ export function makeWaterways(terrain, shoreline) {
   for (let index = 0; index < terrain.channel.length; index++) {
     if (!terrain.channel[index] && !(terrain.lake[index] && terrain.flow[index] >= NAVIGABLE_FLOW)) continue;
     const next = terrain.downstream[index];
-    if (upstream[next] === -1 || terrain.flow[index] > terrain.flow[upstream[next]]) upstream[next] = index;
+    if (next >= 0 && next < upstream.length && (upstream[next] === -1 || terrain.flow[index] > terrain.flow[upstream[next]])) upstream[next] = index;
   }
   for (let index = 0; index < terrain.channel.length; index++) {
     if (!terrain.channel[index]) continue;
@@ -216,7 +220,7 @@ export function makeWaterways(terrain, shoreline) {
     const rock = Math.min(height, 420) / 450 - patch * .56;
     const sand = -.8 * patch + tideStart * .16;
     const stream = terrain.channel[index] === 1;
-    const reach = {points, index, tideStart, tideEnd, damp, rock, sand, wet, stream};
+    const reach = {points, index, next, tideStart, tideEnd, damp, rock, sand, wet, stream};
     byIndex.set(index, reach);
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
@@ -225,6 +229,18 @@ export function makeWaterways(terrain, shoreline) {
         if (!list) buckets.set(key, list = []);
         list.push(reach);
       }
+    }
+  }
+  // Match bend strength on either side of shared endpoints, and avoid
+  // introducing a geometric notch at a confluence. Only shading changes.
+  for (const reach of byIndex.values()) {
+    const {points,index,next} = reach;
+    const before = byIndex.get(upstream[index])?.points;
+    const after = byIndex.get(next)?.points;
+    for(let j=0;j<points.length;j++){
+      const p=points[j];
+      p.bend=bendAt(points[j-1] ?? before?.at(-2) ?? p,p,
+        points[j+1] ?? after?.[1] ?? p);
     }
   }
   // Average nearby reaches along the main channel so a single damp tile cannot swap the bank material.
@@ -271,17 +287,68 @@ export function makeWaterways(terrain, shoreline) {
     return joinWaterEdges(Math.min(sea, freshwaterDistance(x, y)), channelDistance(x, y));
   }
 
-  function sampleSurface(x, y, out) {
+  const currentSample = {};
+  function sampleVisualCurrent(x,y,out,basin) {
+    const primary=byIndex.get(out.reachIndex);
+    if(!primary || out.edge >= 0) return;
+    const river=out.river, radius=out.radius;
+    // Outside the ribbon, extend a spreading jet only beside a real wet
+    // endpoint. This prevents currents bleeding into neighbouring lakes.
+    if(river>0){
+      if(basin>=0) return;
+      const reach=Math.max(5,radius*1.5);
+      if(river>=reach) return;
+      const first=primary.points[0], last=primary.points.at(-1);
+      const nearMouth=(first.basin && Math.hypot(x-first.x,y-first.y)<first.width+reach) ||
+        (last.basin && Math.hypot(x-last.x,y-last.y)<last.width+reach);
+      if(!nearMouth) return;
+    }
+    const strength=mouthCurrentWeight(basin,river,radius);
+    if(!strength) return;
+    let weight=0, sx=0, sy=0, tide=0, contraction=0, width=0;
+    if(river<=0){
+      // Blend only reaches sharing an actual drainage junction. The closest
+      // ribbon still supplies signed distance and placement geometry.
+      for(const reach of buckets.get(bucket(x,y)) ?? []){
+        if(reach===primary || !(reach.next===primary.index || primary.next===reach.index
+          || (reach.next>=0 && reach.next===primary.next))) continue;
+        const d=distanceFromReach(x,y,reach,Infinity,currentSample);
+        if(d>=0)continue;
+        if(!weight){
+          weight=currentWeight(river,radius);
+          sx=out.dx*weight;sy=out.dy*weight;
+          tide=out.tidal*weight;contraction=out.contraction*weight;width=radius*weight;
+        }
+        const w=currentWeight(d,currentSample.radius);
+        sx+=currentSample.dx*w; sy+=currentSample.dy*w;
+        tide+=currentSample.tidal*w; contraction+=currentSample.contraction*w;
+        width+=currentSample.radius*w; weight+=w;
+      }
+    }
+    const magnitude=weight?Math.hypot(sx,sy):0;
+    out.flowDx=magnitude>.0001?sx/magnitude:out.dx;
+    out.flowDy=magnitude>.0001?sy/magnitude:out.dy;
+    out.flowRadius=weight?width/weight:radius;
+    out.flowTide=weight?tide/weight:out.tidal;
+    out.flowContraction=weight?contraction/weight:out.contraction;
+    out.flowStrength=strength;
+  }
+
+  function sampleSurface(x, y, out, withCurrent = false) {
     shoreline.sampleWorld(x, y, out);
     out.sea = out.distance * SHORE_UNITS;
     out.lake = freshwaterDistance(x, y);
+    out.reachIndex = -1;
     out.river = channelDistance(x, y, out);
     const basin = Math.min(out.lake, out.sea);
     out.edge = joinWaterEdges(basin, out.river);
     out.channel = out.river < basin;
     out.fresh = out.lake < out.sea;
+    out.flowStrength = 0;
+    if (withCurrent) sampleVisualCurrent(x,y,out,basin);
     if (!out.channel) {
       out.dx = out.dy = out.radius = out.tidal = 0;
+      out.contraction = 1;
       out.gravel = out.reeds = false;
     }
     return out;
@@ -322,16 +389,16 @@ export function makeWaterways(terrain, shoreline) {
   }
 
   function rasterChannels(left, top, width, height, step) {
-    const reaches = reachesIn([left, top, left + width * step, top + height * step]);
-    if (!reaches.size) return null;
+    const reaches = [...reachesIn([left, top, left + width * step, top + height * step])].sort((a,b)=>a.index-b.index);
+    if (!reaches.length) return null;
     const count = width * height;
     if (!sampleGrid || sampleGrid.edge.length < count) {
       sampleGrid = {edge: new Float32Array(count), radius: new Float32Array(count),
-        tide: new Float32Array(count), bankColor: new Uint8ClampedArray(count * 3)};
+        tide: new Float32Array(count), bankColor: new Uint8ClampedArray(count * 3), profile: new Uint8Array(count)};
     }
-    const {edge, radius, tide, bankColor} = sampleGrid;
+    const {edge, radius, tide, bankColor, profile} = sampleGrid;
     edge.fill(Infinity, 0, count);
-    const margin = Math.max(8, step * .73);
+    const margin = Math.max(10, step * .73);
     const originX = left + step * .5, originY = top + step * .5;
     for (const reach of reaches) {
       const points = reach.points;
@@ -346,6 +413,7 @@ export function makeWaterways(terrain, shoreline) {
         const maxY = Math.min(height-1, Math.ceil((Math.max(a.y,b.y) + pad - originY) / step));
         const dx = b.x - a.x, dy = b.y - a.y;
         const inverse = 1 / (dx * dx + dy * dy || 1);
+        const normal = Math.sqrt(inverse);
         for (let y = minY; y <= maxY; y++) {
           const py = originY + y * step - a.y;
           for (let x = minX; x <= maxX; x++) {
@@ -355,15 +423,20 @@ export function makeWaterways(terrain, shoreline) {
             const ox = px - t * dx, oy = py - t * dy;
             const near = ox * ox + oy * oy;
             if (near > (r + margin) ** 2) continue;
-            const d = Math.sqrt(near) - r;
+            const d = Math.fround(Math.sqrt(near) - r);
             const i = y * width + x;
             if (d >= edge[i]) continue;
             edge[i] = d;
             radius[i] = r;
+            profile[i] = bankProfile(mix(a.bend,b.bend,t),(dx*oy-dy*ox)*normal,r);
             const along = (j - 1 + t) / last;
             tide[i] = mix(reach.tideStart, reach.tideEnd, along);
-            if (d >= 0) for (let k = 0; k < 3; k++) {
-              bankColor[i * 3 + k] = mix(reach.pigment[k], downstreamPigment[k], along);
+            if (d >= 0) {
+              const bend=(profile[i]-128)/127;
+              for (let k = 0; k < 3; k++) {
+                const base=mix(reach.pigment[k], downstreamPigment[k], along);
+                bankColor[i * 3 + k] = base + bend*(k===0?21:k===1?14:7);
+              }
             }
           }
         }
@@ -393,3 +466,4 @@ export function makeWaterways(terrain, shoreline) {
     },
   };
 }
+

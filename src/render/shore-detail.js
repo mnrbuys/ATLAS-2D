@@ -77,8 +77,16 @@ export function paintShoreDetails(context, bounds, shoreline, waterways, tier, m
         const scale = (.75 + variation ** 2 * 3.7) * (variation > .92 ? 1.8 : 1);
         shorelineStone(context, x, y, scale, seed, detail);
       } else if (kind === Shore.SAND && distance > (detail ? -.035 : -.19) && distance < width && variation > .48) {
-        context.fillStyle = distance < .06 ? "#c6b7908d" : "#85795680";
-        context.fillRect(x, y, .45 + variation * .62, .37 + variation * .47);
+        // Fine shells, grains and wrack cluster along a broken upper
+        // beach rather than lining up in a uniformly speckled strip.
+        const patch = perlin(x / 17,y / 11,272);
+        context.fillStyle = distance < .10 ? "#c6b7908d" :
+          distance > width*.58 && patch > .05 ? "#79694a85" : "#a4937080";
+        context.fillRect(x,y,.38+variation*.52,.27+variation*.38);
+        if(detail && variation>.91 && patch>-.1 && distance>.12){
+          context.fillStyle="#dfc99d9e";
+          context.fillRect(x+.7,y-.36,.62,.35);
+        }
       }
       if (!detail && distance < -.08 && distance > -.49 && variation > .60 && kind !== Shore.MARSH) {
         const length = (.9 + hash(col, row, 66) * 2.8) * (tier ? 1 : 1.35);
@@ -99,3 +107,4 @@ export function paintShoreDetails(context, bounds, shoreline, waterways, tier, m
     }
   }
 }
+

@@ -221,6 +221,7 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         waterGrid = {edges: new Float32Array(count), exposure: new Uint8Array(count)};
       }
       waterGrid.edges.fill(Infinity, 0, count);
+      waterGrid.exposure.fill(0, 0, count);
     }
     const winter = season === "winter";
     const channels = waterways.rasterChannels(startX, startY, texture.width, texture.height, step);
@@ -280,4 +281,5 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
     if (close) paintWaterDetail(context, waterGrid, waterways, startX, startY, texture.width, texture.height, step);
   };
 }
+
 

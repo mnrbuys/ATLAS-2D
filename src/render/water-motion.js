@@ -11,27 +11,39 @@ export function collectWaterMotion([left, top, right, bottom], waterways, bridge
   const density = 1900 * spacing * spacing / ((right - left) * (bottom - top));
   const clear = (x, y) => waterways.waterDistance(x, y) < -.35 && !bridgeAt(x, y);
   function add(x, y, phase, seed, stream = false) {
-    waterways.sampleSurface(x, y, sample);
+    waterways.sampleSurface(x, y, sample, true);
     if (sample.edge > -1 || bridgeAt(x, y)) return;
-    const {channel, fresh, radius, edge, tide} = sample;
+    const {channel, fresh, edge, tide} = sample;
+    const influence = sample.flowStrength ?? 0;
     if (stream && !channel) return;
     const depth = -edge;
-    if (channel) {
+    const plume = !channel && influence > .12 && seed < influence;
+    if (channel || plume) {
+      const radius = influence ? sample.flowRadius : sample.radius;
+      if (!(radius > 0)) return;
       // Fast threads in the centre, slower water at the shallows and banks.
       const current = Math.sqrt(clamp(depth / radius, 0, 1));
-      const travel = (5 + 12 * current) * clamp(radius / 6, .48, 1);
+      let travel = (5 + 12 * current) * clamp(radius / 6, .48, 1);
       const length = Math.min(depth * 1.45, 4 + seed * 5);
       const width = Math.min(depth * .61, length * .44);
-      const {dx, dy, tidal, contraction = 1} = sample;
-      if (!clearCurrent(waterways, bridgeAt, x, y, dx, dy, travel / 2 + length, width)) return;
+      const dx = influence ? sample.flowDx : sample.dx, dy = influence ? sample.flowDy : sample.dy;
+      const tidal = influence ? sample.flowTide : sample.tidal;
+      const contraction = influence ? sample.flowContraction : (sample.contraction ?? 1);
+      if (!clearCurrent(waterways, bridgeAt, x, y, dx, dy, travel / 2 + length, width)) {
+        // A shorter glint stays visible on tight bends without crossing a
+        // bank or bridge. Do not carry the old long wake through dry ground.
+        travel *= .48;
+        if (!clearCurrent(waterways, bridgeAt, x, y, dx, dy, travel / 2 + length, width)) return;
+      }
       // Narrowing water accelerates. Broadening water slows at the outlet.
-      const velocity = (1.3 + 5.6 * current) * contraction * (.92 + seed * .16);
+      const velocity = (1.3 + 5.6 * current) * contraction * (.92 + seed * .16) * (plume ? .42+.58*influence : 1);
       points.push({x, y, dx, dy, vx:dx*travel, vy:dy*travel, length, width,
-        speed:velocity / travel, phase, alpha:.26 + current * .15, seed, depth, tide:tidal});
+        speed:velocity / travel, phase, alpha:(.26 + current * .15)*(plume ? influence : 1), seed, depth, tide:tidal});
       return;
     }
     const shore = depth < 16;
-    const swell = fresh ? .32 : mix(1, .46, tide);
+    const marsh = sample.marsh ?? 0;
+    const swell = fresh ? .32 : mix(1, .46, tide)*(1-.56*marsh);
     let nx = .16, ny = -.98;
     if (shore) {
       // Positive distance points towards dry ground. Rotate the crest
@@ -57,7 +69,7 @@ export function collectWaterMotion([left, top, right, bottom], waterways, bridge
     if (!clear(x + vx * .5 - dx * length, y + vy * .5 - dy * length)
       || !clear(x - vx * .5 + dx * length, y - vy * .5 + dy * length)) return;
     points.push({x, y, dx, dy, vx, vy, length, speed, phase, alpha, seed, depth,
-      tide: fresh ? 0 : tide});
+      tide: 0, tidalShore: shore && !fresh ? tide : 0, swash: shore && !fresh && tide < .72 && marsh < .55 && (sample.rock ?? 0)<.55});
   }
   for (let row = Math.floor(top / spacing) - 1; row <= Math.ceil(bottom / spacing); row++) {
     for (let col = Math.floor(left / spacing) - 1; col <= Math.ceil(right / spacing); col++) {
@@ -80,8 +92,8 @@ export function collectWaterMotion([left, top, right, bottom], waterways, bridge
 
 // Integrate a reversing tidal current so a change of direction doesn't snap
 // a ripple back to its origin. Inland streams always move downstream.
-export function waterPhase(seconds, {phase, tide, speed}) {
-  const elapsed = mix(seconds, Math.sin(seconds * .18) / .18, tide);
+export function waterPhase(seconds, {phase, tide, speed}, tidalElapsed = Math.sin(seconds * .18) / .18) {
+  const elapsed = mix(seconds, tidalElapsed, tide);
   const cycles = elapsed * speed + phase;
   return cycles - Math.floor(cycles);
 }
@@ -91,11 +103,16 @@ export function drawWaterMotion(context, points, seconds, weather) {
   const storm = weather?.type === "storm" ? rain : 0;
   context.strokeStyle = "#dafff4";
   context.lineWidth = .41 + storm * .16;
+  const tidalSine = Math.sin(seconds * .18), tidalElapsed = tidalSine / .18;
+  const tidalLevel = .18 + .18 * tidalSine;
   for (const p of points) {
-    const progress = waterPhase(seconds, p);
+    const progress = waterPhase(seconds, p, tidalElapsed);
     const crest = Math.sin(Math.PI * progress);
     const x = p.x + (progress - .5) * p.vx, y = p.y + (progress - .5) * p.vy;
-    context.globalAlpha = Math.min(1, p.alpha * crest ** 2 * (1 + storm * .54));
+    const breakUp=p.swash ? crest**.7 * (.55+.45*progress) : crest**2;
+    // Tidal swash waxes and recedes inside the pre-cleared wet envelope.
+    const tidalWash=1-(p.tidalShore??0)*tidalLevel;
+    context.globalAlpha = Math.min(1, p.alpha * breakUp * tidalWash * (1 + storm * .54));
     if (p.width) {
       // Flow divides at the rock, spreads into a wake, then diffuses.
       const drift = p.splay ? p.splay * crest : 0;
@@ -119,3 +136,4 @@ export function drawWaterMotion(context, points, seconds, weather) {
   }
   context.globalAlpha = 1;
 }
+

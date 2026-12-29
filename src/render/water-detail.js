@@ -45,15 +45,16 @@ function facets(context, waterways, left, top, right, bottom) {
       const seed = hash(i, j, 241);
       if (seed < .32) continue;
       const x = (i + hash(i, j, 242)) * 6, y = (j + hash(i, j, 243)) * 3;
-      waterways.sampleSurface(x, y, surface);
-      const {edge, channel, fresh, dx, dy, tide} = surface;
+      waterways.sampleSurface(x, y, surface, true);
+      const {edge, channel, fresh, tide} = surface;
+      const flow=surface.flowStrength ?? 0;
       if (edge > -.95) continue;
       const patch = perlin(x / 23, y / 8, 244);
-      if (channel) {
+      if (channel || (flow>.12 && seed<flow)) {
         // Keep a broken reflection even with motion disabled.
         const length = Math.min(-edge * .93, 4 + seed * 6);
         context.globalAlpha = .075 + .07 * seed + patch * .1;
-        paintCurrent(context, x, y, dx, dy, length, length * .39, seed);
+        paintCurrent(context,x,y,flow?surface.flowDx:surface.dx,flow?surface.flowDy:surface.dy,length,length*.39,seed);
         continue;
       }
       const swell = fresh ? .48 : 1 - .36 * tide;
@@ -96,12 +97,13 @@ export function paintWaterDetail(context, {edges, exposure}, waterways, left, to
       const patch = perlin(x / 13, y / 8, 264);
       contour(contact, x, y, step, a - .34, b - .34, c - .34, d - .34);
       if (patch > .06) contour(rim, x, y, step, a + .59, b + .59, c + .59, d + .59);
-      if (exposure[i] < 85) continue;
+      const exposed=(exposure[i]+exposure[i+1]+exposure[i+width]+exposure[i+width+1])/4;
+      if (exposed < 85) continue;
       // Vary breaker spacing along the shore and let individual crests peter out.
       const aa = a + wave(x,y), bb = b + wave(x+step,y);
       const cc = c + wave(x+step,y+step), dd = d + wave(x,y+step);
-      if (patch + exposure[i] / 255 > .56) contour(wash, x, y, step, aa, bb, cc, dd);
-      if (patch + exposure[i] / 255 > .93) contour(foam, x, y, step, aa, bb, cc, dd);
+      if (patch + exposed / 255 > .56) contour(wash, x, y, step, aa, bb, cc, dd);
+      if (patch + exposed / 255 > .93) contour(foam, x, y, step, aa, bb, cc, dd);
       if (patch < -.18) contour(wash, x, y, step, aa+5, bb+5, cc+5, dd+5);
     }
   }
@@ -116,3 +118,4 @@ export function paintWaterDetail(context, {edges, exposure}, waterways, left, to
   stroke(context, foam, "#f4ffec9c", .55);
   context.restore();
 }
+
