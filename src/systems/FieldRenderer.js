@@ -2,13 +2,14 @@ import { TextureBudget, TextureCache } from "../render/texture-budget.js";
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { buildings } from "./BuildingManager.js";
 import { GARDEN, gardenPhase } from "./Gardens.js";
+import { fieldPoly } from "./field-shape.js";
 import { makeFieldSurface, paintWork } from "../render/field-detail.js";
 import { makeGardenArt } from "../render/garden-art.js";
 import { harvestCount, harvestSurface } from "../render/harvest-art.js";
 import { makeHedgePieces, pastureGates, pastureRoadRevision, isPasture } from "../render/pasture-art.js";
 import { grassLimit, feedingSpot } from "./Livestock.js";
 import { herdKey, herdSprites, haySurface } from "../render/livestock-art.js";
-import { hedgeDepth, walkerHedgeDepth } from "./hedge-depth.js";
+import { hedgeCuts, hedgeDepth, walkerHedgeDepth } from "./hedge-depth.js";
 import { project, terrainDetailTier } from "../world/grid.js";
 
 const SOIL_COLORS = {Plowed:0x644638,Sown:0x8b9d54,Growing:0x466941,Ripe:0xbc964a,Stubble:0xb4a078};
@@ -36,15 +37,22 @@ function localise(shape, u0, v0) {
     ...(shape.poly ? {poly:shape.poly.map(([u,v])=>[u-u0,v-v0])} : {})};
 }
 
+// Where each side of a field's hedge must be split so that no piece straddles
+// a nearby building (one piece cannot be both behind and in front of it).
+function edgeCuts(field) {
+  const poly=fieldPoly(field);
+  return poly.map((a,i)=>hedgeCuts(a,poly[(i+1)%poly.length],buildings));
+}
+
 // The hedge and gates around a field or pasture, as short pieces in map
 // coordinates. Each piece is its own sprite so it can be depth-sorted with
 // the buildings: a single ring sprite in the field layer was always drawn
 // underneath every building, even ones standing behind the hedge.
-function hedgePieces(pixi, field, frost, lod, gates) {
+function hedgePieces(pixi, field, frost, lod, gates, cuts=[]) {
   const {u0,v0,u1,v1,pastureType:type,poly}=field;
   const local={u0:0,v0:0,u1:u1-u0,v1:v1-v0,type,...(poly ? {poly:poly.map(([u,v])=>[u-u0,v-v0])} : {})};
   const [x,y]=project(u0,v0);
-  return makeHedgePieces(local,frost,lod,gates).map(({surface,a,b}) => ({
+  return makeHedgePieces(local,frost,lod,gates,i=>cuts[i] ?? []).map(({surface,a,b}) => ({
     sprite:spriteOf(pixi,surface,x,y),
     a:[a[0]+u0,a[1]+v0], b:[b[0]+u0,b[1]+v0],
     start:project(a[0]+u0,a[1]+v0), end:project(b[0]+u0,b[1]+v0),
@@ -117,7 +125,7 @@ function gardenView(pixi, field, lod, frost, phase, gates) {
   return view;
 }
 
-function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture, tick, herdCache) {
+function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, growth, wind, gates, pasture, tick, herdCache, cuts) {
   let view;
   function surfaceFor(stage) {
     const plot = {...field,stage};
@@ -145,7 +153,7 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
     view = spriteOf(pixi,surface);
     view.crops = surface.crops;
   }
-  view.pieces = hedgePieces(pixi,field,frost,lod,gates);
+  view.pieces = hedgePieces(pixi,field,frost,lod,gates,cuts);
   if (pasture) {
     view.wear = view.addChild(new pixi.Graphics());
     view.wear.poly(fieldCorners(field).flat()).fill({color:0x927448,alpha:frost ? .13 : .42});
@@ -255,10 +263,13 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
         const phase = garden ? gardenPhase(manager.tick) : null;
         const growth = !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
         const wind = !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
+        // Hedges are re-cut when a building is placed or removed beside them.
+        const cuts = garden ? null : edgeCuts(field);
+        const cutKey = cuts ? cuts.map(edge=>edge.map(t=>t.toFixed(4)).join(",")).join(";") : "";
         // A pasture is redrawn when an animal is born or grows a stage.
         const key = (garden ? [GARDEN,phase,frost,plan.key]
-          : pasture ? [field.pastureType,frost,plan.key,herdKey(field,manager.tick,lod)]
-          : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key]).join("/");
+          : pasture ? [field.pastureType,frost,plan.key,cutKey,herdKey(field,manager.tick,lod)]
+          : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key,cutKey]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};
         plots.delete(field.id);
         plots.set(field.id,entry);
@@ -269,7 +280,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
             release(cached.view,memory);
           }
           const view = garden ? gardenView(pixi,field,lod,frost,phase,plan.gates)
-            : buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture,manager.tick,herdCache);
+            : buildView(pixi,field,lod,frost,autumn,season,terrain,waterways,growth,wind,plan.gates,pasture,manager.tick,herdCache,cuts);
           cached = {key,pass:field.pass,view};
           entry.views.set(lod,cached);
         }
