@@ -70,3 +70,20 @@ The renderer combines map, walker and building changes into one Pixi submission.
 Run `node --test tests/frame-schedule.test.js`. A simulated minute at 120 Hz with no input schedules 1,800 simulation advances and 600 routine inspector checks over 7,200 callbacks. At normal speed this advances 20 calendar days. These are scheduled counts, not measured FPS or CPU savings.
 
 The browser benchmark now includes a fifth scene at Winchester with speed zero. After settling, the calendar should stay fixed and the renderer should allow at most one incidental redraw during the sample. For gameplay validation, use the same founded save at 1× and 10×, pause while inspecting villagers, edit a field and resume. Check worker movement, calendar progression, camera responsiveness, monthly autosaves and weather. Repeat at both 60 Hz and high refresh rates where available.
+
+## Step 5 settlement simulation
+
+Run `node --test tests/settlement.test.js` for route ordering, invalidation, NPC scheduling, household membership, staffing, supply contention and accelerated time. The 90-day regression compares nine snapshots against d196b6b with 60 initial residents and 64 buildings. It uses direct inventory transfers. The separate delivery test uses a short mock path.
+
+Run `node tests/settlement-benchmark.mjs` with the same script on each revision. One warmup and five timed passes with 1,000 residents and 1,000 taverns gave these medians on Linux Node 24.24.0.
+
+| Operation | Step 4 | Step 5 |
+| --- | ---: | ---: |
+| Fill 1,000 jobs | 17.56 ms | 0.24 ms |
+| 50,000 building point queries | 70.26 ms | 2.11 ms |
+| 50,000 workplace membership queries | 162.72 ms | 2.30 ms |
+| 10 supply passes with no ale available | 126.08 ms | 7.51 ms |
+
+This deliberately stresses repeated lookups. Actual settlement CPU time depends on routes, production mix and stock availability. The benchmark excludes browser rendering.
+
+Initial decorative town routes share up to six search slices per update, each yielding after 128 frontier removals. Only decorative walkers outside the padded view defer movement, catching up every fourth simulation update or when the camera or path network changes. Real work and deliveries stay synchronous. Building routes share up to 1,024 cached pairs, with reverse arrays allocated on first use. Test a large founded save at 1× and 10× while panning into a historic town. Compare villager timings and slow frames, check that routes finish while stationary, and demolish a road during an active delivery.

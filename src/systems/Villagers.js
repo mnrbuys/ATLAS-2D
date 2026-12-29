@@ -96,6 +96,23 @@ export class Village {
   square = null;
   grace = 0;
   #yards = new Map();
+  #sites;
+  hasSite(site) { return this.#sites.has(site); }
+  #members;
+  #group(role, site) {
+    this.#members ??= new Map();
+    if (!this.#members.has(role)) {
+      const groups = new Map();
+      for (const p of this.residents) {
+        const key = p[role];
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(p);
+      }
+      this.#members.set(role, groups);
+    }
+    // Keep the previous public API: callers can reorder their own snapshot.
+    return this.#members.get(role).get(site)?.slice() ?? [];
+  }
 
   constructor(name, sites, seed, anchor = sites[0]) {
     this.name = name;
@@ -134,7 +151,7 @@ export class Village {
     if (used.has(p.name)) p.name = names[gender].find(name => !used.has(name)) ?? p.name;
     this.records.push(p);
     for (const parent of parents) parent.children.push(p);
-    if (status === "Resident") this.residents.push(p);
+    if (status === "Resident") { this.residents.push(p); this.#members = null; }
     return p;
   }
 
@@ -175,9 +192,9 @@ export class Village {
     this.history.length = Math.min(6, this.history.length);
   }
 
-  occupants(site) { return this.residents.filter(p => p.home === site); }
-  workers(site) { return this.residents.filter(p => p.work === site); }
-  pupils(site) { return this.residents.filter(p => p.school === site); }
+  occupants(site) { return this.#group("home", site); }
+  workers(site) { return this.#group("work", site); }
+  pupils(site) { return this.#group("school", site); }
   get homes() { return this.sites.filter(beds); }
   // Taverns open only once built and staffed by an innkeeper.
   get taverns() { return this.sites.filter(b => b.type === "tavern" && !b.construction && b.workRate > 0); }
@@ -188,6 +205,7 @@ export class Village {
   }
 
   rehouse() {
+    this.#members = null;
     const homes = this.homes.sort((a,b) => beds(a)-beds(b));
     const groups = new Map();
     for (const p of this.residents) {
@@ -214,14 +232,15 @@ export class Village {
 
   refresh() {
     this.rehouse();
+    const sites = this.#sites = new Set(this.sites);
     const service = this.sites.some(church);
     for (const p of this.residents) {
-      if (p.work && !this.sites.includes(p.work)) {
+      if (p.work && !sites.has(p.work)) {
         p.farmTask?.cancel();
         p.buildTask?.cancel();
         p.farmPosition = p.work = null;
       }
-      if (!this.sites.includes(p.school) || !isChild(p)) p.school = null;
+      if (!sites.has(p.school) || !isChild(p)) p.school = null;
       p.service = service;
       p.morale = (p.home ? MORALE_HOME : 0) + (service ? MORALE_SERVICE : 0)
         + Math.max(0, MORALE_FOOD - p.hunger*MORALE_PER_HUNGRY_DAY) + entertainment(p);
@@ -231,6 +250,7 @@ export class Village {
   }
 
   staffing() {
+    this.#members = null;
     for (const b of this.sites) {
       b.workerCount = 0;
       b.workRate = 0;
@@ -243,6 +263,10 @@ export class Village {
 
   assign(p, site) {
     if (!this.residents.includes(p) || (site && !this.sites.includes(site))) return false;
+    return this.#assign(p, site, false);
+  }
+
+  #assign(p, site, batch) {
     const child = isChild(p);
     if (site) {
       const def = BUILDINGS[site.type];
@@ -257,7 +281,10 @@ export class Village {
       p.work = site;
       p.lastPractice = site?.activeDays ?? 0;
     }
-    this.staffing();
+    if (batch) {
+      site.workerCount++;
+      site.workRate += workRate(p);
+    } else this.staffing();
     this.revision++;
     return true;
   }
@@ -272,14 +299,22 @@ export class Village {
 
   fillJobs(sites = this.sites) {
     const idle = this.residents.filter(p => !isChild(p) && !p.work && !p.buildTask);
+    let next = 0;
+    const available = new Set(this.sites);
     for (const b of sites) {
-      while (idle.length && b.workerCount < BUILDINGS[b.type].workerCapacity) this.assign(idle.shift(), b);
+      if (!available.has(b)) continue;
+      while (next < idle.length && b.workerCount < BUILDINGS[b.type].workerCapacity) {
+        this.#assign(idle[next++], b, true);
+      }
+      if (next === idle.length) break;
     }
+    if (next) this.staffing();
   }
 
-  eat() {
+  eat(cursor = {index:0}) {
     if (!this.portions) {
-      const source = this.sites.find(b => foodUnits(b));
+      while (cursor.index < this.sites.length && !foodUnits(this.sites[cursor.index])) cursor.index++;
+      const source = this.sites[cursor.index];
       if (!source) return false;
       source.inventory.output[FOOD.find(item => source.inventory.output[item] > 0)]--;
       this.portions = PORTIONS;
@@ -290,8 +325,7 @@ export class Village {
 
   // Pour one serving at a staffed tavern, broaching a new unit of ale from
   // its cellar when the last one is empty.
-  drink() {
-    const taverns = this.taverns;
+  drink(taverns = this.taverns) {
     if (!taverns.length) return false;
     if (!this.aleServings) {
       const tavern = taverns.find(b => (b.inventory.input.Ale ?? 0) >= 1);
@@ -304,6 +338,7 @@ export class Village {
   }
 
   remove(p, status) {
+    this.#members = null;
     this.residents.splice(this.residents.indexOf(p), 1);
     p.farmTask?.cancel();
     p.buildTask?.cancel();
@@ -362,20 +397,22 @@ export class Village {
   nextDay(day = this.elapsed) {
     this.elapsed++;
     if (this.grace > 0) this.grace--;
+    const foodCursor = {index:0};
     // Give first claim on scarce food to the hungriest residents.
     for (const p of [...this.residents].sort((a,b) => b.hunger-a.hunger)) {
       if (this.elapsed % YEAR === p.birthday) p.age++;
       if (p.age >= p.lifespan) { this.remove(p,"Died of old age"); continue; }
-      p.hunger = this.eat() ? 0 : p.hunger+1;
+      p.hunger = this.eat(foodCursor) ? 0 : p.hunger+1;
       if (p.hunger >= STARVATION) { this.remove(p,"Died of starvation"); continue; }
       if (p.school && isChild(p)) p.education = Math.min(180, p.education + (p.school.workRate || .5));
       this.learnTrade(p);
     }
+    const taverns = this.taverns;
     // Adults who have not been to the tavern since yesterday call in for ale.
     for (const p of this.residents) {
       if (isChild(p)) continue;
       p.entertainment = Math.max(0, (p.entertainment ?? 0) - ENTERTAINMENT_FADE);
-      if (p.entertainment <= THIRSTY && this.drink()) p.entertainment = ENTERTAINMENT;
+      if (p.entertainment <= THIRSTY && this.drink(taverns)) p.entertainment = ENTERTAINMENT;
     }
     for (const p of heatHouseholds(this, day)) this.remove(p,"Died of cold exposure");
     this.refresh();
@@ -469,7 +506,7 @@ export class Villagers {
     }
     return nearest;
   }
-  forSite(b) { return this.villages.find(v => v.sites.includes(b)); }
+  forSite(b) { return this.villages.find(v => v.hasSite ? v.hasSite(b) : v.sites.includes(b)); }
 
   advance(tick) {
     // Split long frames at midnight so meals, deaths and changes to staffing

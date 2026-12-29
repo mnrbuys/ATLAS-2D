@@ -21,7 +21,7 @@ export function canSupply(site, item, defs) {
 
 export const wanted = def => def?.recipe?.inputs ?? def?.stocks ?? null;
 
-const trips = (village, site) => village.workers(site).map(p => p.farmTask).filter(t => t?.haul && t.site === site);
+const trips = (workers, site) => workers.map(p => p.farmTask).filter(t => t?.haul && t.site === site);
 
 // Ingredients this workplace is short of, scarcest first. Aim to keep two
 // batches on hand without overfilling the input buffer.
@@ -126,6 +126,15 @@ export function supplyWorkshops(population, path, start, end, defs) {
   for (const village of population.villages) {
     const sites = village.sites.filter(b => !b.construction && !b.npcTown && b.inventory);
     // Let consumers fetch ingredients before storehouse workers collect stock.
+    const present = new Set(sites);
+    // Consumer deliveries only decrease available outputs until the store
+    // phase. Build candidates lazily and recheck live quantities when claiming.
+    const byItem = new Map();
+    function suppliers(item) {
+      if (!byItem.has(item)) byItem.set(item, sites.filter(b =>
+        (b.inventory.output[item] ?? 0) >= 1 && canSupply(b, item, defs)));
+      return byItem.get(item);
+    }
     const stores = sites.filter(site => STOREHOUSES.has(site.type));
     for (const site of sites) {
       const def = defs[site.type], inputs = wanted(def);
@@ -133,14 +142,14 @@ export function supplyWorkshops(population, path, start, end, defs) {
       const workers = village.workers(site);
       for (const worker of workers) {
         const task = worker.farmTask;
-        if (task?.haul && (task.site !== site || !sites.includes(task.source) || site.productionPaused)) task.cancel();
+        if (task?.haul && (task.site !== site || !present.has(task.source) || site.productionPaused)) task.cancel();
       }
       if (!site.productionPaused) {
         for (const worker of workers) {
           if (worker.farmTask || worker.buildTask) continue;
           let claimed = false;
-          for (const need of shortfalls(site, {inputs}, def.capacity, trips(village, site))) {
-            const sources = sites.filter(b => b !== site && (b.inventory.output[need.item] ?? 0) >= 1 && canSupply(b, need.item, defs));
+          for (const need of shortfalls(site, {inputs}, def.capacity, trips(workers, site))) {
+            const sources = suppliers(need.item).filter(b => b !== site && (b.inventory.output[need.item] ?? 0) >= 1);
             if (sources.length && claim(worker, site, need.item, need.want, sources, path)) { claimed = true; break; }
           }
           if (!claimed) break;
@@ -151,10 +160,11 @@ export function supplyWorkshops(population, path, start, end, defs) {
     for (const site of stores) {
       const capacity = defs[site.type]?.capacity;
       if (!(capacity > 0)) continue;
-      for (const worker of village.workers(site)) {
+      const workers = village.workers(site);
+      for (const worker of workers) {
         const task = worker.farmTask;
-        if (task?.haul && (task.site !== site || !sites.includes(task.source))) task.cancel();
-        if (!worker.farmTask && !worker.buildTask) collectForStore(worker, site, sites, defs, capacity, trips(village, site), path);
+        if (task?.haul && (task.site !== site || !present.has(task.source))) task.cancel();
+        if (!worker.farmTask && !worker.buildTask) collectForStore(worker, site, sites, defs, capacity, trips(workers, site), path);
         if (worker.farmTask?.haul) haul(worker.farmTask, path, days);
       }
     }

@@ -30,13 +30,28 @@ const steps=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];
 // A centreline link represents a continuous bridge surface, so it need
 // not have walkable ground in the two cells beside a diagonal step.
 export function route(start,end,cost,edgeAllowed=null,bridgeLink=null){
+  return finish(routeSteps(start,end,cost,edgeAllowed,bridgeLink));
+}
+
+function finish(search){
+  let step;
+  do { step=search.next(); } while(!step.done);
+  return step.value;
+}
+
+// The same ordered frontier is used for synchronous jobs and background
+// walkers. Suspending between expansions cannot change equal-cost tie breaks.
+export function* routeSteps(start,end,cost,edgeAllowed=null,bridgeLink=null){
+  let expanded=0;
   const open=[],best=new Map(),[x,y]=end;
   function offer(a,b,g,prev){const key=id(a,b);if((best.get(key)??Infinity)<=g)return;best.set(key,g);
     const f=g+Math.hypot(x-a,y-b);let lo=0,hi=open.length;
     while(lo<hi){const mid=(lo+hi)>>1;if(open[mid].f>f)lo=mid+1;else hi=mid;}
     open.splice(lo,0,{a,b,g,f,prev});}
   offer(...start,0,null);
-  while(open.length&&best.size<6000){const node=open.pop(),{a,b,g}=node;
+  while(open.length&&best.size<6000){
+    if(expanded++===128){expanded=1;yield;}
+    const node=open.pop(),{a,b,g}=node;
     if(a===x&&b===y){const points=[];for(let n=node;n;n=n.prev)points.push(world(n.a,n.b));return points.reverse();}
     if(g>best.get(id(a,b)))continue;
     for(const [da,db] of steps){const u=a+da,v=b+db,weight=cost(u,v);
@@ -66,8 +81,11 @@ export function makeFootpaths(buildings,roadManager,roads,water,landAt){
     return costs.get(key);
   }
   function search(a,b,weight=cost,edge=null){
+    return finish(searchSteps(a,b,weight,edge));
+  }
+  function searchSteps(a,b,weight=cost,edge=null){
     const bridge=bridges();
-    return route(a,b,weight,(x,y,u,v)=>bridge.allows(x,y,u,v)&&throughGate(x,y,u,v)&&(!edge||edge(x,y,u,v)),bridge.linked);
+    return routeSteps(a,b,weight,(x,y,u,v)=>bridge.allows(x,y,u,v)&&throughGate(x,y,u,v)&&(!edge||edge(x,y,u,v)),bridge.linked);
   }
   // The short doorstep segment is appended outside the route search.
   // Never let it drop a worker straight into an adjoining fenced plot.
@@ -77,7 +95,7 @@ export function makeFootpaths(buildings,roadManager,roads,water,landAt){
     doors.set(site,[[a,b],...steps.map(([i,j])=>[a+i,b+j])].find(point=>cost(...point)&&!bridges().has(...point)&&!fenced(...point)));}
     return doors.get(site);
   }
-  function visit(from,to,a,b){const path=search(a,b);if(!path.length||from===to)return path;
+  function* visit(from,to,a,b){const path=yield* searchSteps(a,b);if(!path.length||from===to)return path;
     if(hasInterior(from))path.unshift(project(...entranceSegment(from).mid));
     if(hasInterior(to))path.push(project(...entranceSegment(to).mid));return path;
   }
@@ -87,13 +105,27 @@ export function makeFootpaths(buildings,roadManager,roads,water,landAt){
       const a=endpoint(from),b=endpoint(to);if(!a||!b||!cost(...b))return [];
       const key=(from.id??"cell"+id(...a))+"/"+(to.id??"cell"+id(...b));
       if(!fieldRoutes.has(key)){if(fieldRoutes.size>=128)fieldRoutes.delete(fieldRoutes.keys().next().value);
-        fieldRoutes.set(key,visit(from,to,a,b));}return fieldRoutes.get(key);
+        fieldRoutes.set(key,finish(visit(from,to,a,b)));}return fieldRoutes.get(key);
     }
-    const key=from.id+"/"+to.id;
-    if(!routes.has(key)){const a=door(from),b=door(to),path=a&&b?visit(from,to,a,b):[];
-      routes.set(key,path);routes.set(to.id+"/"+from.id,[...path].reverse());}
-    return routes.get(key);
+    return finish(findPath.incremental(from,to));
   }
+  // Store both directions together and build the reverse only on demand.
+  findPath.incremental=function* (from,to){
+    const revision=findPath.revision;
+    const key=from.id<to.id?from.id+"/"+to.id:to.id+"/"+from.id;
+    let pair=routes.get(key);
+    if(!pair){
+      const a=door(from),b=door(to);
+      const path=a&&b?yield* visit(from,to,a,b):[];
+      if(revision!==findPath.revision)return [];
+      // An economic worker may have finished this route while we yielded.
+      pair=routes.get(key)??{from:from.id,path};
+    }
+    routes.delete(key);
+    routes.set(key,pair);
+    if(routes.size>1024)routes.delete(routes.keys().next().value);
+    return pair.from===from.id?pair.path:(pair.reverse??=[...pair.path].reverse());
+  };
   findPath.gatesFor=field=>pastureGates(field,undefined,({a,b,out},t)=>{
     const [u,v]=a.map((p,i)=>Math.floor((p+(b[i]-p)*t)*GRID+out[i]*.72));
     return cost(u,v) && !fields.fields.some(other=>other!==field && fieldHasCell(other,u/GRID,v/GRID));

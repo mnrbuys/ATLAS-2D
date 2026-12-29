@@ -173,7 +173,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   let pending=false, renders=0;
   return {
     diagnostics(camera){
-      return {...chunkStats(chunks),...memory.stats(),renders,pending,tier:Number(map.dataset.lod??-1),
+      return {...chunkStats(chunks),...memory.stats(),renders,pending:pending||chunks.villagers.planning,tier:Number(map.dataset.lod??-1),
         backend:app.renderer.name??app.renderer.constructor.name,
         buildings:structureLayer.visible?chunks.structures.visibleCount():0,
         villagers:structureLayer.visible?chunks.villagers.visibleCount(camera):0};

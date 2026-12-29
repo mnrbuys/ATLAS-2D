@@ -61,14 +61,24 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     if(state.textureKey)memory.release(state.sprite.texture);
     state.sprite.destroy();
   }
+  // Only decorative town walkers may wait for a route. Resident errands,
+  // construction and hauling continue to resolve synchronously.
+  let pending=false, slices=0, phase=0;
   function nextLeg(state,p,village){
+    planLeg(state,p,village,false).next();
+  }
+  function* planLeg(state,p,village,background){
     const stops=itinerary(p,village);
     if(state.at&&!Array.isArray(state.at)&&!village.sites.includes(state.at))state.at=unproject(...entranceSegment(state.at).mid);
     state.path=[];if(!state.at)return;
     if(village.npc)state.index=Math.floor(hash(p.key,++state.visits,83)*stops.length);
     for(let i=0;i<stops.length;i++){
       const to=stops[++state.index%stops.length];if(to===state.at)continue;
-      const path=findPath(state.at,to);if(path.length<2)continue;
+      const path=background?yield* findPath.incremental(state.at,to):findPath(state.at,to);
+      if(path.length<2){
+        if(background)yield;
+        continue;
+      }
       state.path=path;state.to=to;return;
     }
     state.to=state.at;state.path=findPath(state.at,state.at);
@@ -136,9 +146,26 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
       state.distance=state.index=0;
     }
     state.onJob=false;state.inside=null;
-    if(!state.path){
-      const stops=itinerary(p,village),index=Math.floor(hash(p.key,5)*stops.length);
-      state.index=index;state.at=stops[index];nextLeg(state,p,village);
+    if(!state.path||state.search){
+      const background=village.npc&&findPath.incremental;
+      if(!state.search||revision!==findPath.revision){
+        const stops=itinerary(p,village),index=Math.floor(hash(p.key,5)*stops.length);
+        state.index=index;state.at=stops[index];
+        if(background){
+          state.visits=0;
+          state.search=planLeg(state,p,village,true);
+        }else nextLeg(state,p,village);
+      }
+      if(state.search){
+        const available=slices>0;
+        if(available)slices--;
+        if(!available||!state.search.next().done){
+          pending=true;
+          sprite.visible=false;
+          return;
+        }
+        state.search=null;
+      }
       const stay=hash(p.key,8)<START_INDOORS?stayDays(p,state.at,0)*hash(p.key,9):0;
       state.stay=stay;state.outdoors=false;
       state.distance=stay>0?0:hash(p.key,6)*Math.max(0,state.path.length-1);
@@ -217,10 +244,14 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     const i=Math.min(Math.floor(state.distance),path.length-1),x=path[i][0],tx=path[i+1]?.[0]??x;
     if(tx!==x)state.left=tx<x;
   }
-  function clear(){for(const state of figures.values())discard(state);figures.clear();visible.clear();painted=false;memory.trim();lastTick=null;}
+  function clear(){for(const state of figures.values())discard(state);figures.clear();visible.clear();pending=false;painted=false;memory.trim();lastTick=null;}
   function update(population,camera,tick,moved){
     if(camera.zoom<=DETAIL_THRESHOLD){if(!figures.size)return false;clear();return true;}
-    if(!moved&&tick===lastTick&&revision===findPath.revision)return false;
+    const onlyPlanning=!moved&&tick===lastTick&&revision===findPath.revision;
+    if(onlyPlanning&&!pending)return false;
+    pending=false;
+    slices=6;
+    if(tick!==lastTick)phase=(phase+1)%4;
     const days=lastTick===null?0:Math.min(1,tick-lastTick);lastTick=tick;
     const [u,v]=unproject(camera.x,camera.y);
     bounds=camera.bounds();
@@ -229,17 +260,31 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     painted=false;
     for(const village of population.villages){
       if(Math.hypot(u-village.u,v-village.v)>18+(camera.width+camera.height)/camera.zoom/32)continue;
-      for(const p of village.residents){visible.add(p);move(p,village,days,camera.zoom,camera.reducedMotion,tick);}
+      for(const p of village.residents){visible.add(p);if(!onlyPlanning)move(p,village,days,camera.zoom,camera.reducedMotion,tick);}
     }
     for(const town of population.npcTowns){
       if(town.sites.length<2||Math.hypot(u-town.u,v-town.v)>8+(camera.width+camera.height)/camera.zoom/32)continue;
       for(let i=0;i<town.sites.length;i++){
         const key=town.seed*1000+i;
-        const walker=figures.get(key)?.walker??{key,female:hash(key,1)<.5,small:hash(key,2)<.22};
-        visible.add(key);move(walker,town,days,camera.zoom,camera.reducedMotion,tick);
+        visible.add(key);
+        const existing=figures.get(key);
+        if(onlyPlanning&&existing&&!existing.search)continue;
+        if(!existing&&slices<=0){pending=true;continue;}
+        // Only decorative walkers outside the padded view can defer work.
+        // Catch up immediately on camera movement or a route revision.
+        if(existing&&!existing.search&&!existing.sprite.renderable&&!moved
+          &&revision===findPath.revision&&i%4!==phase){
+          existing.deferred=(existing.deferred??0)+days;
+          continue;
+        }
+        const walker=existing?.walker??{key,female:hash(key,1)<.5,small:hash(key,2)<.22};
+        move(walker,town,days+(existing?.deferred??0),camera.zoom,camera.reducedMotion,tick);
+        if(existing)existing.deferred=0;
       }
     }
-    revision=findPath.revision;let changed=painted||previouslyPainted;
+    revision=findPath.revision;
+    let changed=painted||(!onlyPlanning&&previouslyPainted);
+    if(onlyPlanning)painted||=previouslyPainted;
     for(const [p,state] of figures)if(!visible.has(p)){discard(state);figures.delete(p);changed=true;}
     memory.trim();
     return changed;
@@ -263,5 +308,5 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     }
     return n;
   }
-  return {update,pick,clear,visibleCount};
+  return {update,pick,clear,visibleCount,get planning(){return pending;}};
 }

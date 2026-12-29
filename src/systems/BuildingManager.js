@@ -286,7 +286,29 @@ export class BuildingManager extends EventTarget {
   get waterProbe(){return this.#waterProbe;}
   // Accepts a grid rectangle or another footprint (square or diagonal).
   overlaps(rect){return this.buildings.some(b=>rect.poly?footprintsOverlap(rect,b):footprintOverlapsRect(b,rect));}
-  buildingAt(u,v){return this.buildings.find(b=>fieldContains(b,u,v))??null;}
+  // Index in insertion order so overlapping bounding boxes retain first-hit
+  // semantics. Placement appends; demolition invalidates the affected ordering.
+  #cells = new Map();
+  #indexed = 0;
+  #source;
+  buildingAt(u,v){
+    if(this.#source!==this.buildings || this.#indexed>this.buildings.length){
+      this.#source=this.buildings;
+      this.#cells.clear();
+      this.#indexed=0;
+    }
+    while(this.#indexed<this.buildings.length){
+      const b=this.buildings[this.#indexed++];
+      for(let x=Math.floor(b.u0);x<b.u1;x++) for(let y=Math.floor(b.v0);y<b.v1;y++){
+        const key=x*65536+y;
+        if(!this.#cells.has(key))this.#cells.set(key,[]);
+        this.#cells.get(key).push(b);
+      }
+    }
+    const bucket=this.#cells.get(Math.floor(u)*65536+Math.floor(v));
+    if(bucket)for(const site of bucket)if(fieldContains(site,u,v))return site;
+    return null;
+  }
   #overlapReason(rect){
     if(this.overlaps(rect))return "That site overlaps a building.";
     // Shaped plots only block the cells they cover, not their bounding box.
@@ -505,7 +527,7 @@ export class BuildingManager extends EventTarget {
     return true;
   }
   select(building){if(building===this.selected||(building&&!this.buildings.includes(building)))return;this.selected=building;this.dispatchEvent(new Event("selection"));}
-  demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.#release(building);this.buildings.splice(index,1);
+  demolish(building){const index=this.buildings.indexOf(building);if(index<0)return;this.#release(building);this.buildings.splice(index,1);this.#source=null;
     if(isHarbourStructure(building.type))this.#refreshHarbour();
     if(this.selected===building)this.select(null);this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));}
   // Inputs can no longer be added by hand; workers must fetch real stock.
