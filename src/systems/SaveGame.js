@@ -45,6 +45,7 @@ const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product",
 function saveVillage(village, ref) {
   const id = p => p?.id ?? null;
   return {
+    voyages: clone(village.voyages ?? []), lastLanding: clone(village.lastLanding),
     stockTargets: {...village.stockTargets},
     lastSlaughter: {...village.lastSlaughter},
     starterHerds: [...(village.starterHerds ?? [])],
@@ -121,6 +122,7 @@ function restoreVillage(data, sites) {
   const anchor = {u0: data.u, v0: data.v, u1: data.u, v1: data.v};
   const village = new Village(data.name, data.sites.map(i => sites[i]).filter(Boolean), data.seed, anchor);
   Object.assign(village, {
+    voyages: clone(data.voyages ?? []), lastLanding: clone(data.lastLanding),
     stockTargets: Object.fromEntries(Object.entries(data.stockTargets ?? {})
       .filter(([item, n]) => products.includes(item) && targets.includes(n))),
     lastSlaughter: {...data.lastSlaughter},
@@ -129,6 +131,9 @@ function restoreVillage(data, sites) {
     heatReserve: data.heatReserve ?? STARTER_HEAT, unheatedHearths: data.unheatedHearths ?? 0,
     history: data.history ?? [], grace: data.grace ?? 0, square: data.square ?? null,
   });
+  for (const site of village.sites) {
+    for (const b of site.berths ?? []) b.occupant = village.voyages.find(t => t.key === b.key)?.kind ?? null;
+  }
   const people = new Map(data.records.map(r => [r.id, {
     ...Object.fromEntries(PERSON_FIELDS.map(k => [k, r[k]])),
     practice: {...r.practice}, parents: [], children: [], spouse: null,

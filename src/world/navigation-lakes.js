@@ -56,15 +56,16 @@ export function chartLakes(routes, classify) {
     }
     route.lakes = [...lakes];
   }
-  for (const {basin,i,tier,route} of pending) {
+  for (const {basin,i,tier,route,exit} of pending) {
     const cell = basin.cells.get(i);
     const access = classify(cell.width,cell.depth,0,tier);
     if (access<=cell.tier) continue;
     cell.tier = access;
+    cell.exit = exit;
     cell.river = route.name;
     for (const j of neighbours(i)) {
       const next = basin.cells.get(j);
-      if (next && next.tier<access) pending.push({basin,i:j,tier:access,route});
+      if (next && next.tier<access) pending.push({basin,i:j,tier:access,route,exit:i});
     }
   }
 }

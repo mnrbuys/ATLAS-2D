@@ -11,9 +11,9 @@ const KM = 111.2 / (83.95690458 * MAP_SCALE);
 export const MIN_ROUTE_KM = 3;
 export const classes = [
   null,
-  {name:"Minor", width:9, depth:.75, maxGrade:2, colour:"#66e7f0", craft:"Shallow-draught boats"},
-  {name:"Navigable", width:16, depth:1, maxGrade:1, colour:"#1785ed", craft:"Merchant boats"},
-  {name:"Major", width:35, depth:1.8, maxGrade:.7, colour:"#183e99", craft:"Large barges"},
+  {name:"Minor", width:9, depth:.75, maxGrade:2, colour:"#66e7f0", craft:"Oak logboats"},
+  {name:"Navigable", width:16, depth:1, maxGrade:1, colour:"#1785ed", craft:"Clinker traders"},
+  {name:"Major", width:35, depth:1.8, maxGrade:.7, colour:"#183e99", craft:"Knarrs"},
 ];
 
 // A downstream bottleneck limits the largest boat that can get here.
@@ -106,8 +106,8 @@ function meanSlope(node) {
 // within one kilometre. A missing channel must never create a new route.
 function historicalLimits(nodes) {
   const limits = [
-    [-1.134,52.938,2,"Barge limit · Trent Bridge, Nottingham"],
-    [-.076,52.324,1,"Shallow-draught boats only beyond St Ives"],
+    [-1.134,52.938,2,"Knarr limit · Trent Bridge, Nottingham"],
+    [-.076,52.324,1,"Oak logboats only beyond St Ives"],
     [-.271,52.226,0,"St Neots"],
   ];
   for(const [lon,lat,tier,reason] of limits){

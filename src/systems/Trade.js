@@ -3,7 +3,7 @@
 // Tiers
 //   · Trading post — small; visited by a walker leading a packhorse.
 //   · Market hall  — houses market stalls; also receives a covered cart.
-// Ships and harbour trade come in a later phase.
+// Player-chartered voyages use these barter values in Shipping.js.
 //
 // Rules
 //   · Goods are swapped by barter value; no currency exists.
