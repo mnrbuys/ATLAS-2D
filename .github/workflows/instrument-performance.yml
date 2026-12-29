@@ -1,0 +1,60 @@
+name: Integrate Atlas performance instrumentation
+on:
+  push:
+    branches: [performance-baseline]
+    paths: [.github/workflows/instrument-performance.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  integrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: performance-baseline
+      - name: Insert guarded timing hooks
+        shell: python
+        run: |
+          from pathlib import Path
+          p=Path('src/main.js')
+          s=p.read_text()
+          edits=[
+            ('import { Camera } from "./camera/camera.js";', 'import { beginFrame, endFrame, measure } from "./performance-timings.js";\nimport { Camera } from "./camera/camera.js";'),
+            ('  function frame(now) {\n', '  function frame(now) {\n    beginFrame();\n'),
+            ('    population.advance(calendar.tick);', '    measure("Simulation: villagers", () => population.advance(calendar.tick));'),
+            ('    const fieldsChanged = renderer.updateFields(camera, recipe, nextOpacity);', '    const fieldsChanged = measure("Terrain: fields", () => renderer.updateFields(camera, recipe, nextOpacity));'),
+            ('      const { count, pending, tier } = renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now, subregionToggle.checked);', '      const { count, pending, tier } = measure("Renderer: map and buildings", () => renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now, subregionToggle.checked));'),
+            ('    weatherEffects.draw(local, now, dt, calendar.speed > 0 && !camera.reducedMotion && !document.hidden);', '    measure("Overlay: weather", () => weatherEffects.draw(local, now, dt, calendar.speed > 0 && !camera.reducedMotion && !document.hidden));'),
+            ('    renderer.animate(camera, now, animate, villagersChanged && !redraw, calendar.speed > 0 ? local : null);', '    measure("Renderer: animation", () => renderer.animate(camera, now, animate, villagersChanged && !redraw, calendar.speed > 0 ? local : null));'),
+            ('    clouds.draw(camera, now, moved);', '    measure("Overlay: clouds", () => clouds.draw(camera, now, moved));'),
+            ('    contours.draw(camera, now, moved);', '    measure("Overlay: contours", () => contours.draw(camera, now, moved));'),
+            ('    navigation.draw(pointer);', '    measure("Overlay: navigation", () => navigation.draw(pointer));'),
+            ('    requestAnimationFrame(frame);\n  }', '    endFrame();\n    requestAnimationFrame(frame);\n  }'),
+          ]
+          for old,new in edits:
+            if new in s: continue
+            assert s.count(old)==1, f'Expected unique anchor: {old[:80]}'
+            s=s.replace(old,new,1)
+          p.write_text(s)
+          h=Path('index.html'); html=h.read_text()
+          tag='<script type="module">if(new URLSearchParams(location.search).get("perf")==="1")import("./src/performance-monitor.js");</script>'
+          if tag not in html:
+            anchor='<script type="module" src="./src/main.js"></script>'
+            assert html.count(anchor)==1
+            html=html.replace(anchor,tag+'\n'+anchor)
+            h.write_text(html)
+      - name: Verify JavaScript syntax
+        run: |
+          node --check src/main.js
+          node --check src/performance-monitor.js
+          node --check src/performance-timings.js
+      - name: Commit integration
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898732+github-actions[bot]@users.noreply.github.com'
+          git add src/main.js index.html
+          if ! git diff --cached --quiet; then
+            git commit -m 'Connect opt-in performance timings to Atlas game loop'
+            git push origin HEAD:performance-baseline
+          fi
