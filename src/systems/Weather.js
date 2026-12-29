@@ -14,7 +14,14 @@ const WEST_TO_EAST = [.97437, .22495];
 const BELTS = [[-1.42, 51.12], [-3.48, 52.62], [-3.57, 54.45], [-5.20, 56.85]].map(
   ([lon, lat]) => geoToTile(lon, lat)
 );
-const SKY_SHADE = "42,49,61";
+// The same fronts drive the HUD and the renderer. Haze and precipitation
+// change with the front, independently of the hour and simulation speed.
+const SKY = {
+  shower: ["89,111,123", .18],
+  rain: ["52,65,79", .32],
+  snow: ["184,202,214", .27],
+  storm: ["39,49,67", .42],
+};
 const CLEAR = Object.freeze({type: "clear", strength: 0});
 
 function climate(month) {
@@ -110,7 +117,7 @@ export function makeWeatherEffects(container) {
   container.appendChild(canvas);
   const context = canvas.getContext("2d");
   let width = 0, height = 0, ratio = 1;
-  let time = 0, alpha = 0, type = "clear";
+  let time = 0, drift = 0, alpha = 0, type = "clear";
   let lastPaint = -Infinity;
   let dirty = true;
   const seeds = Array.from({length: 310}, (_, i) => [
@@ -128,11 +135,16 @@ export function makeWeatherEffects(container) {
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       dirty = true;
     },
-    draw(local, now, dt, motion) {
+    draw(local, now, dt, motion, wind = .6) {
       const strength = local.strength;
       const next = motion ? mix(alpha, strength, 1 - Math.exp(-dt * 5)) : strength;
       const running = motion && (strength > 0 || alpha > .003);
-      if (running) time += dt;
+      if (running) {
+        time += dt;
+        // Integrate wind instead of multiplying the entire elapsed time by the
+        // current wind. A stronger gust must not teleport every drop.
+        drift += dt * (wind + .13*Math.sin(time*.87));
+      }
       dirty ||= Math.abs(next - alpha) > .001 || local.type !== type && strength > 0;
       alpha = Math.abs(next - strength) < .003 ? strength : next;
       if (strength > 0) type = local.type;
@@ -146,29 +158,42 @@ export function makeWeatherEffects(container) {
       }
       const shade = context.createRadialGradient(width * .5, height * .44, 0,
         width * .5, height * .44, Math.hypot(width, height) * .61);
-      shade.addColorStop(0, "rgba(" + SKY_SHADE + "," + alpha * .45 + ")");
-      shade.addColorStop(1, "rgba(" + SKY_SHADE + "," + alpha * .32 + ")");
+      const [colour, density] = SKY[type];
+      shade.addColorStop(0, "rgba(" + colour + "," + alpha*density*.77 + ")");
+      shade.addColorStop(1, "rgba(" + colour + "," + alpha*density + ")");
       context.fillStyle = shade;
       context.fillRect(0, 0, width, height);
       const snow = type === "snow";
-      const count = Math.min(seeds.length, Math.floor(width * height / (snow ? 4600 : 3400) * alpha));
-      for (let i = 0; i < count; i++) {
-        const [sx, sy, weight, variation] = seeds[i];
-        const fall = snow ? 20 + weight * 36 : 490 + weight * 330;
-        const wind = snow ? 8 + weight * 19 : 85 + weight * 68;
-        const x = wrap(sx * width + time * wind + (snow ? Math.sin(time * .95 + sy * 13) * 12 : 0), width + 20) - 10;
-        const y = wrap(sy * height + time * fall, height + 24) - 12;
+      const shower = type === "shower";
+      const count = Math.min(seeds.length, Math.floor(width*height/(snow?4600:3400)*alpha));
+      // Far, middle and near particles share one path per depth, even in storms.
+      for (let layer=0; layer<3 && layer<count; layer++) {
+        const depth = .65 + layer*.32;
+        const opacity = alpha*(.48+layer*.21);
         context.beginPath();
+        for (let i=layer; i<count; i+=3) {
+          const [sx,sy,weight,variation] = seeds[i];
+          const fall = (snow ? 24+weight*35 : 520+weight*280)*depth;
+          const speed = (snow ? 14+weight*20 : 95+weight*60)*depth;
+          const flutter = snow ? Math.sin(time*(.7+weight*.4)+sy*13)*12 : 0;
+          const x = wrap(sx*width+drift*speed+flutter,width+40)-20;
+          const y = wrap(sy*height+time*fall,height+36)-18;
+          if (snow) {
+            const radius = (.55+variation*1.18)*depth;
+            context.moveTo(x+radius,y);
+            context.arc(x,y,radius,0,Math.PI*2);
+          } else {
+            const length = (9+variation*11)*depth*(shower ? .6 : 1);
+            context.moveTo(x,y);
+            context.lineTo(x+length*speed*wind/fall,y+length);
+          }
+        }
         if (snow) {
-          context.fillStyle = "rgba(237,246,255," + (.39 + variation * .45) * alpha + ")";
-          context.arc(x, y, .55 + weight * 1.57, 0, Math.PI * 2);
+          context.fillStyle = "rgba(240,246,255," + opacity + ")";
           context.fill();
         } else {
-          const length = 8 + variation * 16;
-          context.strokeStyle = "rgba(184,205,228," + (.15 + variation * .30) * alpha + ")";
-          context.lineWidth = .65 + weight * .43;
-          context.moveTo(x, y);
-          context.lineTo(x + length * wind / fall, y + length);
+          context.strokeStyle = "rgba(195,216,234," + opacity*.46 + ")";
+          context.lineWidth = .95*depth;
           context.stroke();
         }
       }

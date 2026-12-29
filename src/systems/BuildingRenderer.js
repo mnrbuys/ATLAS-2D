@@ -1,3 +1,4 @@
+import {paintGlow, paintEmbers} from "../render/firelight.js";
 import {TextureBudget, TextureCache} from "../render/texture-budget.js";
 import { makeSchoolSurface } from "../render/school-art.js";
 import { makeConstructionSurface, makeBuildersWorkshopSurface } from "../render/construction-art.js";
@@ -93,8 +94,7 @@ function drawEffects({active,wheel,light,ink,effects,phase},seconds){
   }
   ink.clear();
   if(effects.smoke)drawSmoke(ink,effects.smoke,seconds,phase);
-  if(light){light.alpha=.82+Math.sin(seconds*13+phase*7)*.14;const [x,y]=effects.forge,spark=(seconds*.8+phase)%1;
-    ink.circle(x+spark*1.7,y-spark*3.8,.3).fill({color:0xffc46e,alpha:(1-spark)*.8});}
+  if(light)paintEmbers(ink,light,effects.forge,seconds,phase);
   active.last=seconds;
 }
 export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudget()){
@@ -174,8 +174,7 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
       else if(!effects.windSails){wheel.rotation=effects.wheelLean;wheel.scale.x=.74;}
       if(effects.wheelBehind)group.addChildAt(wheel,0);else group.addChild(wheel);
     }
-    if(light){light.circle(...effects.forge,3.2).fill({color:0xf46931,alpha:.22});light.ellipse(...effects.forge,2.1,1.28).fill({color:0xff842c,alpha:.88});
-      light.ellipse(...effects.forge,1,.64).fill({color:0xffdb8b});group.addChild(light);}
+    if(light){paintGlow(light,effects.forge);group.addChild(light);}
     group.addChild(ink);return {active:{last:-Infinity},wheel,light,ink,effects,phase};
   }
   function sync(site,snow,lod){

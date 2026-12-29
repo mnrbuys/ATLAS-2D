@@ -7,6 +7,7 @@ import { bindCameraControls } from "./camera/controls.js";
 import { approach, clamp, fade } from "./math.js";
 import { makeRiverNavigation } from "./render/river-navigation.js";
 import { makeContours } from "./render/contours.js";
+import { atmosphere } from "./render/atmosphere.js";
 import { makeClouds } from "./render/clouds.js";
 import { createMapRenderer } from "./render/map-renderer.js";
 import { makeCompass, makePaperGrain } from "./ui/decoration.js";
@@ -76,7 +77,7 @@ async function start() {
 
   makePaperGrain();
   makeCompass();
-  const clouds = makeClouds(document.getElementById("atmosphere"));
+  const clouds = makeClouds(document.getElementById("atmosphere"), terrain);
   const weather = new Weather();
   const weatherEffects = makeWeatherEffects(document.getElementById("weather-effects"));
   const calendarHUD = createCalendarHUD(document.getElementById("calendar-hud"), calendar);
@@ -311,7 +312,7 @@ async function start() {
   let detailOpacity = opacityAt(camera.zoom);
 
   let schedule = new FrameSchedule();
-  let lastTick, local, recipe, seasonKey, hudDay, hudSpeed, hudWeather;
+  let lastTick, local, air, recipe, seasonKey, hudDay, hudSpeed, hudWeather;
   let inputDirty = true;
   let wasPaused = false;
   const invalidateInput = () => { inputDirty = true; };
@@ -393,7 +394,10 @@ async function start() {
       }
       pointerChanged = false;
     }
-    if (progressed || moved || redraw) local = weather.sample(...unproject(camera.x, camera.y));
+    if (progressed || moved || redraw) {
+      local = weather.sample(...unproject(camera.x, camera.y));
+      air = atmosphere(calendar.month, calendar.monthProgress, local);
+    }
     const day = Math.floor(calendar.tick);
     if (day !== hudDay || calendar.speed !== hudSpeed || local.type !== hudWeather) {
       calendarHUD.update(local);
@@ -401,9 +405,9 @@ async function start() {
       hudSpeed = calendar.speed;
       hudWeather = local.type;
     }
-    measure("Overlay: weather", () => weatherEffects.draw(local, now, dt, !paused && !camera.reducedMotion));
+    measure("Overlay: weather", () => weatherEffects.draw(local, now, dt, !paused && !camera.reducedMotion, air.wind));
     measure("Renderer: animation", () => renderer.present(camera, now, animate, redraw || villagersChanged, local, paused));
-    measure("Overlay: clouds", () => clouds.draw(camera, now, moved || pauseChanged, paused));
+    measure("Overlay: clouds", () => clouds.draw(camera, now, moved || pauseChanged, paused, air));
     measure("Overlay: contours", () => contours.draw(camera, now, moved));
     measure("Overlay: navigation", () => navigation.draw(pointer));
     measure("UI: tools and inspectors",()=>{

@@ -6,9 +6,22 @@ export function castShadow(c,ground,height){
   const w=(x1-x0)*.64;
   if(!(w>0))return;
   c.save();
-  c.translate((x0+x1)/2+height*.67,(y0+y1)/2+height*.24);c.rotate(.19);c.scale(w,w*.36);
+  // A tight footprint shadow holds the walls against the soil. The softer
+  // penumbra reaches farther from tall structures in a fixed SE direction.
+  const cx=(x0+x1)/2,cy=(y0+y1)/2;
+  c.beginPath();
+  for(let i=0;i<ground.length;i++){
+    const x=cx+(ground[i][0]-cx)*1.06,y=cy+(ground[i][1]-cy)*1.07+.26;
+    if(i===0)c.moveTo(x,y);else c.lineTo(x,y);
+  }
+  c.closePath();
+  c.fillStyle="#1c211938";
+  c.fill();
+  c.translate(cx+height*.58,cy+height*.21);
+  c.rotate(.23);
+  c.scale(w+height*.11,Math.max(w*.32,(y1-y0)*.56));
   const g=c.createRadialGradient(0,0,.3,0,0,1);
-  g.addColorStop(0,'#17211a86');g.addColorStop(.57,'#17211a59');g.addColorStop(1,'#17211a00');
+  g.addColorStop(0,'#19221e75');g.addColorStop(.57,'#19221e49');g.addColorStop(1,'#19221e00');
   c.fillStyle=g;c.fillRect(-1,-1,2,2);
   c.restore();
 }

@@ -49,6 +49,7 @@ function drawOven(c,point,quad,turn,frozen,lod,seed){
     line(c,up(mix(a,b,.30),1.32),up(mix(a,b,.70),1.32),'#8f4c31',.24);
     line(c,up(mix(a,b,.42),1.39),up(mix(a,b,.59),1.39),'#d08a50',.15);
   }
+  return up(mix(a,b,.5),1.5);
 }
 
 function drawCart(c,point,quad,turn,lod,offset){
@@ -78,6 +79,7 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
   const {u1,v1,rotation=0}=building,turn=rotation&3;
   const point=(s,t)=>{const [u,v]=[[s,t],[1-t,s],[1-s,1-t],[t,1-s]][turn];return project(u*u1,v*v1);};
   const quad=(l,t,r,b)=>[point(l,t),point(r,t),point(r,b),point(l,b)];
+  const effects={};
   const surface=structureSurface(buildingBounds(building),c=>{
     const g=quad(.08,.08,.68,.57),h=6.9,rise=4.15,e=g.map(p=>up(p,h));
     const ridge=[up(mix(e[0],e[3],.5),rise),up(mix(e[1],e[2],.5),rise)];
@@ -119,7 +121,10 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
         for(const [i,face] of faces.entries())weatheredRoof(c,face,{material:'shingles',finish:'oak',roofSeed:seed,lit:roofFaceLit(face,rise),frozen,lod,seed:seed+i});
         line(c,...ridge,frozen?'#dfe7e7':'#594633',.48);
       }},
-      {p:oven,draw:()=>drawOven(c,point,quad,turn,frozen,lod,seed)},
+      {p:oven,draw:()=>{
+        const mouth=drawOven(c,point,quad,turn,frozen,lod,seed);
+        if(mouth)effects.forge=mouth;
+      }},
       {p:cart,draw:()=>drawCart(c,point,quad,turn,lod,(hash(seed,0,39)-.5)*.045)},
     ];
     const crateSlot=hash(seed,0,41)>.5?.79:.84;
@@ -145,5 +150,5 @@ export function makeBakerySurface(building,frozen,lod=0,seed=0){
     }});
     scene.sort((a,b)=>a.p[1]-b.p[1]).forEach(({draw})=>draw());
   },[4,2,1][lod]??1);
-  return {...surface,effects:{}};
+  return {...surface,effects};
 }
