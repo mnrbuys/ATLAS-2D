@@ -7,17 +7,21 @@ import { Cover } from "./habitat.js";
 // The Mersey reaches Liverpool Bay through a narrow neck between Liverpool and
 // Birkenhead that can disappear between coastline samples, leaving the upper
 // estuary landlocked. Connect it to the bay along the mapped tidal channel.
+// Vertices follow the midline of the atlas coastline's own inlet.
 export const MERSEY_TIDAL_CHANNEL = [
-  [-2.735, 53.344], // Runcorn Gap
-  [-2.790, 53.330], // Hale Point
-  [-2.850, 53.335], // upper estuary basin
-  [-2.905, 53.345], // Garston
-  [-2.950, 53.360], // Otterspool / Eastham
-  [-2.985, 53.385], // Dingle / Tranmere
-  [-3.005, 53.405], // Pier Head / Seacombe narrows
-  [-3.030, 53.432], // Seaforth / New Brighton
-  [-3.065, 53.455], // Crosby Channel
-  [-3.120, 53.470], // Liverpool Bay
+  [-2.732, 53.342], // Runcorn Gap
+  [-2.759, 53.330], // Widnes reach
+  [-2.795, 53.313], // Hale
+  [-2.836, 53.309], // upper estuary basin
+  [-2.887, 53.316], // Eastham / Speke
+  [-2.932, 53.336], // Garston / Bromborough
+  [-2.962, 53.365], // Dingle / Rock Ferry
+  [-2.987, 53.390], // Tranmere
+  [-3.001, 53.406], // Pier Head / Seacombe narrows
+  [-3.017, 53.424], // Seaforth / New Brighton
+  [-3.038, 53.441], // Crosby Channel
+  [-3.078, 53.460], // Queen's Channel
+  [-3.125, 53.472], // Liverpool Bay
 ];
 
 const channel = MERSEY_TIDAL_CHANNEL.map(point => geoToTerrain(...point));
