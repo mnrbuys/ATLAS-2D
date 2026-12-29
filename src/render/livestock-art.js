@@ -17,6 +17,14 @@ import { project, unproject, PLACEMENT_CELL_SIZE as CELL } from "../world/grid.j
 const SHOWN = [Infinity, 40, 16];
 const RESOLUTION = [6, 3, 1.5];
 const STAGES = [.45, .6, .72, .86, 1];
+// Indices are stable across frame swaps. Only the two close tiers animate.
+export const HERD_POSES = ["grazing","walk0","walk1","walk2","walk3","standing","lying"];
+export function hoofStride(pose, offset, stride, lift) {
+  if(!pose.startsWith("walk"))return [0,0];
+  const phase=(Number(pose.slice(4))+offset)*Math.PI/2;
+  return [Math.sin(phase)*stride,Math.max(0,Math.cos(phase))*lift];
+}
+
 
 // Growth stage 0-4 from the animal's age; 4 is fully grown.
 function stage(animal, kind, tick) {
@@ -72,7 +80,7 @@ function spots(field, count, spacing) {
 
 const COAT = {
   cow: [["#6e4b33", "#583b29", "#8a6646"], ["#7b5739", "#62442d", "#987252"], ["#4d3a2e", "#3a2c23", "#665041"],
-    ["#3a322c", "#2b2521", "#514840"], ["#8a6a4a", "#6d5239", "#a3825e"]],
+    ["#3a322c", "#2b2521", "#514840"], ["#8a6a4a", "#6d5239", "#a3825e"], ["#b3a389","#8c7d68","#cfc2a8"]],
   sheep: [["#cfc5ad", "#aa9f87", "#ddd5c0"], ["#c6b99c", "#a2957a", "#d6cbb2"], ["#bdb197", "#998d74", "#cfc4ab"],
     ["#5e5248", "#4a3f37", "#74675b"]],
 };
@@ -105,9 +113,9 @@ function cowBody(c) {
   c.quadraticCurveTo(-2.2, -1.45, -2.2, -2.35);
   c.closePath();
 }
-function paintCow(c, coat, pose, lod, seed, young, step) {
+function paintCow(c, coat, pose, lod, seed, young) {
   const [body, dark, light] = coat;
-  const patched = !young && hash(seed, 1, 961) > .78;
+  const patched = hash(seed, 1, 961) > .58;
   if (pose === "lying") {
     c.beginPath();
     c.moveTo(-1.9, 0); c.quadraticCurveTo(-2.15, -1.25, -.9, -1.4);
@@ -127,10 +135,16 @@ function paintCow(c, coat, pose, lod, seed, young, step) {
     return;
   }
   // Far legs, in shade.
-  for (const [x0, x1] of [[-1.6, -1.5], [1.2, 1.32]]) stroke(c, [x0, -1.45], [x1 - Math.sign(x0)*step, -.05], dark, .4);
+  for (const [x0, x1,offset] of [[-1.6,-1.5,2],[1.2,1.32,3]]) {
+    const [dx,lift]=hoofStride(pose,offset,.48,.24);
+    const foot=[x1+dx,-.05-lift],knee=[x0+dx*.25,-.78-lift*.2];
+    stroke(c,[x0,-1.45],knee,dark,.43);stroke(c,knee,foot,dark,.29);
+    ellipse(c,foot[0],foot[1],.19,.09,"#302820");
+  }
   // Tail with a tuft.
-  stroke(c, [-2.15, -2.45], [-2.3, -1.0], dark, .15);
-  if (lod === 0) ellipse(c, -2.3, -.92, .13, .22, "#2f2721");
+  const tail=pose.startsWith("walk")?Math.sin(Number(pose.slice(4))*Math.PI/2)*.24:0;
+  stroke(c,[-2.15,-2.45],[-2.32+tail,-1.0],dark,.15);
+  if(lod===0)ellipse(c,-2.32+tail,-.92,.13,.22,"#2f2721");
   // Body: one soft silhouette, shaded underneath and lit along the back.
   cowBody(c); c.fillStyle = body; c.fill();
   c.save(); cowBody(c); c.clip();
@@ -142,6 +156,8 @@ function paintCow(c, coat, pose, lod, seed, young, step) {
     ellipse(c, x, -1.95, .55, .38, "#cdc2a9", .25);
     ellipse(c, x + .35, -2.2, .32, .26, "#cdc2a9", -.3);
     ellipse(c, x - .3, -1.7, .25, .2, "#c6bba1");
+    ellipse(c, 1.44, -2.43, .38, .34, "#c7bba3", -.28);
+    if(hash(seed, 3, 961)>.45)ellipse(c,-1.6,-1.55,.38,.3,"#cec1a5",.6);
     if (lod === 0) for (let i = 0; i < 6; i++)
       ellipse(c, x + (hash(seed, i, 965) - .5) * 1.1, -1.95 + (hash(seed, i, 966) - .5) * .7, .09, .07, body);
   }
@@ -155,35 +171,40 @@ function paintCow(c, coat, pose, lod, seed, young, step) {
   }
   c.restore();
   // Near legs: thicker above the hock, dark hooves.
-  for (const [x0, foot] of [[-1.2, -1.08], [1.5, 1.62]]) {
-    const x1 = foot + Math.sign(x0)*step;
-    shape(c, [[x0 - .3, -1.5], [x0 + .28, -1.5], [x1 + .16, -.08], [x1 - .14, -.08]], body);
-    if (lod === 0) stroke(c, [x0 + .14, -1.35], [x1 + .1, -.3], dark + "77", .12);
-    ellipse(c, x1 + .02, -.05, .22, .09, "#2a221c");
+  for (const [x0, foot,offset] of [[-1.2,-1.08,0],[1.5,1.62,1]]) {
+    const [dx,lift]=hoofStride(pose,offset,.48,.24),x1=foot+dx,knee=x0+dx*.4;
+    shape(c,[[x0-.3,-1.5],[x0+.28,-1.5],[knee+.17,-.78],[x1+.16,-.08-lift],[x1-.14,-.08-lift],[knee-.16,-.78]],body);
+    if(lod===0)stroke(c,[x0+.14,-1.35],[knee+.1,-.78],dark+"77",.12);
+    ellipse(c,x1+.02,-.05-lift,.22,.09,"#2a221c");
   }
   // Neck and head: down in the grass, or up and looking about.
   if (grazing) {
     shape(c, [[1.45, -2.75], [2.05, -2.5], [2.75, -1.0], [2.35, -.85], [1.6, -1.75]], body);
     shape(c, [[2.3, -1.35], [2.78, -1.45], [3.1, -.4], [2.95, -.12], [2.6, -.15], [2.35, -.7]], dark);
     if (lod === 0) {
-      ellipse(c, 2.95, -.22, .19, .14, "#2e2620");
+      ellipse(c, 2.95, -.22, .23, .15, "#50423b");
+      ellipse(c, 3.03, -.22, .065, .048, "#231c18");
       ellipse(c, 2.25, -1.35, .24, .1, dark, -.9);
     }
   } else {
     shape(c, [[1.5, -2.8], [2.35, -2.9], [2.7, -2.3], [2.25, -1.6], [1.65, -1.8]], body);
     shape(c, [[2.3, -2.98], [3.1, -2.8], [3.42, -2.2], [3.22, -1.9], [2.65, -1.98], [2.35, -2.4]], dark);
     if (lod === 0) {
-      ellipse(c, 3.28, -2.05, .19, .14, "#2e2620");
+      ellipse(c,3.18,-2.12,.26,.18,"#796659");
+      ellipse(c,3.32,-2.10,.07,.055,"#251d19");
       ellipse(c, 2.88, -2.58, .07, .06, "#1d1915");
-      ellipse(c, 2.25, -2.85, .26, .11, dark, .4);
+      ellipse(c,2.23,-2.85,.34,.13,dark,.4);
+      ellipse(c,2.22,-2.84,.16,.055,light,.4);
       // Short, worn horns.
-      stroke(c, [2.6, -2.95], [2.5, -3.25], "#b2a383", .11);
-      stroke(c, [2.8, -2.95], [2.86, -3.22], "#a39476", .1);
+      if(!young){
+        stroke(c,[2.6,-2.95],[2.51,-3.17],"#b2a383",.15);stroke(c,[2.51,-3.17],[2.42,-3.26],"#d0c2a0",.09);
+        stroke(c,[2.83,-2.95],[2.9,-3.24],"#a39476",.12);
+      }
     }
   }
 }
 
-function paintSheep(c, coat, pose, lod, seed, young, step) {
+function paintSheep(c, coat, pose, lod, seed, young) {
   const [wool, shade, light] = young ? ["#ddd5c2", "#b8ad97", "#e8e1d0"] : coat;
   const face = hash(seed, 2, 971) > .55 ? "#3f362f" : "#9c8e78";
   if (pose === "lying") {
@@ -200,13 +221,19 @@ function paintSheep(c, coat, pose, lod, seed, young, step) {
     return;
   }
   // Thin dark legs; the far pair in shade.
-  for (const x of [-.8, .6]) stroke(c, [x, -.55], [x + .04 - Math.sign(x)*step*.58, -.03], "#3a322b", .17);
-  for (const x of [-.55, .85]) stroke(c, [x, -.55], [x + .04 + Math.sign(x)*step*.58, -.03], "#4a4037", .2);
+  for(const [x,offset,colour,width] of [[-.8,2,"#3a322b",.15],[.6,3,"#3a322b",.15],[-.55,0,"#4a4037",.2],[.85,1,"#4a4037",.2]]){
+    const [dx,lift]=hoofStride(pose,offset,.25,.16);
+    stroke(c,[x,-.55],[x+dx*.35,-.27],colour,width);
+    stroke(c,[x+dx*.35,-.27],[x+dx,-.03-lift],colour,width*.76);
+    ellipse(c,x+dx,-.03-lift,.10,.045,"#302722");
+  }
   // Fleece: a body of overlapping tufts, shaded underneath and lit on top.
   ellipse(c, 0, -.98, 1.22, .58, wool);
   if (lod === 0) {
     for (let i = 0; i < 7; i++) ellipse(c, -1 + i * .33, -1.33 - (i % 2) * .06, .3, .24, i % 2 ? wool : light);
-    ellipse(c, -1.1, -.95, .32, .38, wool);
+    ellipse(c,-1.1,-.95,.32,.38,wool);
+    // Irregular overlapping fleece curls and a short woolly tail.
+    ellipse(c,-1.28,-1.05,.18,.21,shade,.3);ellipse(c,-1.24,-1.19,.14,.15,light,.3);
     for (let i = 0; i < 12; i++) {
       const x = -1.05 + hash(seed, i, 972) * 2.1, y = -1.45 + hash(seed, i, 973) * .75;
       ellipse(c, x, y, .1, .08, hash(seed, i, 974) > .5 ? light : shade);
@@ -217,42 +244,42 @@ function paintSheep(c, coat, pose, lod, seed, young, step) {
   if (grazing) {
     ellipse(c, 1.05, -1.0, .3, .32, wool);
     shape(c, [[1.1, -1.05], [1.45, -1.0], [1.6, -.3], [1.4, -.18], [1.2, -.45]], face);
-    if (lod === 0) ellipse(c, 1.1, -.95, .16, .07, face, -.8);
+    if(lod===0){ellipse(c,1.1,-.95,.18,.08,face,-.8);ellipse(c,1.48,-.35,.057,.046,"#302620");}
   } else {
     ellipse(c, 1.1, -1.25, .32, .34, wool);
     shape(c, [[1.2, -1.75], [1.6, -1.6], [1.8, -1.2], [1.6, -1.05], [1.3, -1.2]], face);
-    if (lod === 0) { ellipse(c, 1.2, -1.7, .17, .07, face, .5); ellipse(c, 1.52, -1.45, .05, .05, "#191512"); }
+    if(lod===0){ellipse(c,1.15,-1.68,.24,.08,face,.5);ellipse(c,1.52,-1.45,.055,.055,"#191512");ellipse(c,1.73,-1.19,.08,.06,"#332820");}
   }
 }
 
-// Sprites for one pasture's herd: [{surface, at:[u, v]}] in map coordinates.
-export function herdSprites(field, tick, lod, frozen) {
-  const kind = livestockOf(field), herd = field.herd ?? [];
-  if (!kind || !herd.length) return [];
-  const cow = field.pastureType === "cow-pasture";
-  const shown = herd.slice(0, SHOWN[lod] ?? 16);
-  const places = spots(field, shown.length, cow ? .17 : .1);
-  const seed = field.id | 0;
-  return shown.map((animal, i) => {
-    const s = STAGES[stage(animal, kind, tick)], young = s < 1;
-
-    const coats = COAT[cow ? "cow" : "sheep"];
-    // Cattle are mixed browns and the odd black; most sheep are pale, a few dark.
-    const coat = cow ? coats[Math.floor(hash(seed, i, 983) * coats.length)]
-      : coats[hash(seed, i, 985) > .9 ? 3 : Math.floor(hash(seed, i, 986) * 3)];
-    const reach = (cow ? 4 : 2.4) * s;
-    const paint = step => structureSurface([-reach - .8, -reach - .4, reach + .8, .9], c => {
-      const pose = step ? "standing" : "grazing";
-      c.lineCap = c.lineJoin = "round";
-      shadow(c, (cow ? 2.4 : 1.4) * s, (cow ? .6 : .38) * s);
-      c.scale(s, s);
-      (cow ? paintCow : paintSheep)(c, coat, pose, lod, seed * 131 + i, young, step);
-      // Frost settles on backs in hard weather.
-      if (frozen && lod === 0) ellipse(c, cow ? -.2 : 0, cow ? -2.7 : -1.5, cow ? 1.4 : .8, cow ? .14 : .1, "#e9eef0aa");
-    }, RESOLUTION[lod] ?? 1.5);
-    const at = places[i];
-    return {at, surface:paint(0), walk:lod < 2 ? [paint(-.32),paint(.32)] : [],
-      move:grazingWalk(field,at,i,tick,(cow ? 3 : 1.5)*s)};
+// Shared finite art variants: species, age, coat, markings, pose, LOD and
+// weather. Animals keep separate positions and deterministic movement.
+export function livestockSurface(cow, age, coatIndex, variant, pose, lod, frozen) {
+  const s=STAGES[age], young=age<4, coat=COAT[cow?"cow":"sheep"][coatIndex];
+  const reach=(cow?4:2.4)*s,seed=coatIndex*4+variant;
+  return structureSurface([-reach-.8,-reach-.4,reach+.8,.9],c=>{
+    c.lineCap=c.lineJoin="round";
+    shadow(c,(cow?2.4:1.4)*s,(cow?.6:.38)*s);
+    c.scale(s,s);
+    (cow?paintCow:paintSheep)(c,coat,pose,lod,seed,young);
+    if(frozen&&lod===0&&pose!=="lying")ellipse(c,cow?-.2:0,cow?-2.7:-1.5,cow?1.4:.8,cow?.14:.1,"#e9eef0aa");
+  },RESOLUTION[lod]??1.5);
+}
+export function herdSprites(field,tick,lod,frozen,acquire=(key,paint)=>({key,surface:paint()})) {
+  const kind=livestockOf(field),herd=field.herd??[];
+  if(!kind||!herd.length)return [];
+  const cow=field.pastureType==="cow-pasture",shown=herd.slice(0,SHOWN[lod]??16);
+  const places=spots(field,shown.length,cow?.17:.1),seed=field.id|0;
+  return shown.map((animal,i)=>{
+    const age=stage(animal,kind,tick),s=STAGES[age],coats=COAT[cow?"cow":"sheep"];
+    const coatIndex=cow?Math.floor(hash(seed,i,983)*coats.length)
+      :hash(seed,i,985)>.9?3:Math.floor(hash(seed,i,986)*3);
+    const variant=Math.floor(hash(seed,i,987)*4),at=places[i];
+    const assets=(lod<2?HERD_POSES:HERD_POSES.slice(0,1)).map(pose=>{
+      const key=[cow?"cow":"sheep",age,coatIndex,variant,pose,lod,frozen].join("/");
+      return acquire(key,()=>livestockSurface(cow,age,coatIndex,variant,pose,lod,frozen));
+    });
+    return {at,assets,move:grazingWalk(field,at,i,tick,(cow?3:1.5)*s)};
   });
 }
 
@@ -337,7 +364,12 @@ export function grazingWalk(field, at, index, tick, muzzle) {
       }
       pause = 1+hash(seed,trip,992)*2;
     }
-    if (!target) return {facing,frame:0};
+    if(!target){
+      // Rest and look up between grazing bouts. Feeding and low-motion
+      // views always keep the original head-down frame.
+      const rest=(Math.floor(now/3)+index*3)%13;
+      return {facing,frame:feeding?0:rest===2?6:rest===4||rest===5?5:0};
+    }
     const du=target[0]-at[0], dv=target[1]-at[1];
     const [dx,dy]=project(du,dv), distance=Math.hypot(dx,dy);
     const move=Math.min(distance,elapsed*3.2);
@@ -351,6 +383,7 @@ export function grazingWalk(field, at, index, tick, muzzle) {
       target=null;
       if (feeding) facing=towardHay;
     }
-    return {facing,frame:target ? 1+Math.floor(steps*1.6)%2 : 0};
+    return {facing,frame:target ? 1+Math.floor(steps*3.2)%4 : 0};
   };
 }
+

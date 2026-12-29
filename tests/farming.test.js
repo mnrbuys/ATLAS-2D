@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { BuildingManager, BUILDINGS } from "../src/systems/BuildingManager.js";
 import { FieldManager } from "../src/systems/FieldManager.js";
 import { Villagers } from "../src/systems/Villagers.js";
-import { farmRows } from "../src/systems/FarmWork.js";
+import { farmRows, FARM_WORK_RATES, initFarm, prepareField, workFields } from "../src/systems/FarmWork.js";
 import { fieldCells } from "../src/systems/field-shape.js";
 import { project, unproject } from "../src/world/grid.js";
 import { makeFootpaths, WALK_SPEED } from "../src/systems/Footpaths.js";
@@ -49,9 +49,9 @@ test("unplowed fallow ground stays idle and missing staff halts plowing",()=>{
   v.assign(worker,farm);
   sim.advance(71);
   assert.ok(field.pass.done>done);
-  sim.advance(90.5);
+  sim.advance(105.5);
   assert.equal(worker.farmTask.action,"Sowing");
-  sim.advance(105);
+  sim.advance(130);
   assert.equal(field.stage,"Sown");
   sim.advance(150);
   assert.equal(field.stage,"Growing");
@@ -62,7 +62,7 @@ test("unplowed fallow ground stays idle and missing staff halts plowing",()=>{
   v.assign(worker,farm);
   sim.advance(257);
   assert.equal(worker.farmTask.action,"Harvesting");
-  sim.advance(280);
+  sim.advance(290);
   assert.equal(field.stage,"Stubble");
   assert.ok(field.produce>0);
 });
@@ -177,7 +177,7 @@ test("a cleared spring plot is prepared and harvested again the next year",()=>{
   assert.equal(field.stage,"Stubble");
   sim.advance(410);
   assert.equal(field.stage,"Plowing");
-  sim.advance(460);
+  sim.advance(480);
   assert.equal(field.stage,"Growing");
   sim.advance(600);
   assert.ok(bin.inventory.output.Barley>firstHarvest);
@@ -330,4 +330,29 @@ test("a farmer carrying grain detours around new construction without restarting
   sim.advance(300);
   assert.equal(bin.inventory.output.Barley,harvest);
   assert.equal(field.produce,0);
+});
+
+
+
+test("field labour is halved per worker, and two workers restore the previous nominal throughput",()=>{
+  const farm={type:"farmhouse",workerCount:2}, village={sites:[farm]};
+  const crops={barley:{sow:[3,4],harvest:8}}, path=()=>[[0,0]];
+  const stages=[["Unplowed","Plowing",60,2],["Plowed","Sowing",60,3],["Ripe","Harvesting",210,2]];
+  for(const [starting,action,tick,rate] of stages){
+    assert.equal(FARM_WORK_RATES[action],rate);
+    function fieldFor(){
+      const f={u0:0,v0:0,u1:1,v1:1,stage:starting,crop:"barley",fertility:100,farmhouse:farm};
+      initFarm(f);prepareField(f,crops.barley,tick,village,path);return f;
+    }
+    const worker=()=>({work:farm,practice:{},education:0,age:25});
+    const lone=fieldFor(),pair=fieldFor();
+    workFields(worker(),[lone],crops,path,tick,tick+1);
+    workFields(worker(),[pair],crops,path,tick,tick+1);
+    workFields(worker(),[pair],crops,path,tick,tick+1);
+    assert.equal(lone.stage,action);
+    assert.equal(lone.pass.done,rate);
+    assert.equal(pair.pass.done,rate*2);
+    assert.notEqual(pair.rows[0].done,0);
+    assert.notEqual(pair.rows[1].done,0);
+  }
 });

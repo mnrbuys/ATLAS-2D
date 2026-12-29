@@ -9,7 +9,7 @@ import { gardenRoute, resumeGardenRoute } from "./garden-gate-route.js";
 import { isChild } from "../systems/Villagers.js";
 import { project, unproject } from "../world/grid.js";
 import { foliageDepth } from "./depth-foliage.js";
-import { PEASANT_HEIGHT, paintWalker, peasantLOD } from "./peasant-art.js";
+import { PEASANT_HEIGHT, paintWalker, peasantLOD, villagerClothing, walkerAction, walkerFrame, walkingAction } from "./peasant-art.js";
 
 const ERRAND_SPEED=2, ERRAND_SPREAD=.75;
 const STAY={home:[20,40],church:[10,20],work:[6,12],other:[3,6]};
@@ -48,11 +48,12 @@ function positionOnPath(path,distance){
 export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=new TextureBudget()){
   const visible=new Set();
   let bounds, painted=false;
-  const figures=new Map(),textures=new TextureCache(memory);let lastTick=null,revision=findPath.revision;
+  const figures=new Map(),textures=new TextureCache(memory,768);let lastTick=null,revision=findPath.revision;
   function updateTexture(state,p,frame,lod,action){
-    const female=p.female??(p.gender==='Female'),colour=p.key%6,key=[female,colour,frame,lod,action].join('/');
+    const female=p.female??(p.gender==='Female'),colour=((p.key%6)+6)%6,style=lod>=2?villagerClothing(p):'villager';
+    const key=[female,colour,frame,lod,action,style].join('/');
     if(state.textureKey===key)return;
-    const item=textures.acquire(key,()=>({texture:pixi.Texture.from(paintWalker(female,colour,frame,lod,action),true)}));
+    const item=textures.acquire(key,()=>({texture:pixi.Texture.from(paintWalker(female,colour,frame,lod,action,style),true)}));
     if(state.textureKey)memory.release(state.sprite.texture);
     state.sprite.texture=item.texture;
     state.textureKey=key;
@@ -106,7 +107,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
       state.jobGround=[...task.position];
       sprite.position.set(...task.position);state.left=task.left;state.onJob=true;
       state.stay=state.gardening=0;state.outdoors=false;state.activity=null;state.gardenTrip=null;state.path=null;state.blocked=false;
-      const walking=!task.action||task.action==='Carrying';
+      const walking=walkingAction(walkerAction(task));
       state.stride=walking?(task.travel??0)+(task.approach??0)+p.id:tick*5+p.id;
     }else{
       walk(state,p,village,days,tick);
@@ -119,20 +120,22 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     painted=true;
     let depth=foliageDepth(sprite.x,sprite.y,village.sites);
     if(task?.spot?.front&&task.action)depth=Math.max(depth,(task.site.u1+task.site.v1)*100+.001);
-    if(!state.outdoors&&!state.blocked&&(!task||!task.action||task.action==='Carrying')){
+    const taskPose=walkerAction(task);
+    if(!state.outdoors&&!state.blocked&&(!task||walkingAction(taskPose))){
       const distance=task?task.travel:state.distance;
       const remaining=(task?task.path:state.path).length-1-distance;
       if(distance<1)crossApron(sprite,task?task.from:state.at,1-distance);
-      if(remaining<1&&(!task||task.action==='Carrying'))crossApron(sprite,task?task.target:state.to,1-remaining);
+      if(remaining<1)crossApron(sprite,task?task.target:state.to,1-remaining);
     }
     sprite.zIndex=walkerDepth ? walkerDepth(sprite.x,sprite.y,depth) : depth;
     // Elevation and centreline alignment are visual only. Keep the route,
     // depth key, and work hand-off on the unraised ground plane.
     if(findPath.bridgeDisplay)sprite.position.set(...findPath.bridgeDisplay(sprite.x,sprite.y));
     const height=PEASANT_HEIGHT*((p.small??isChild(p))?.74:1),lod=peasantLOD(height*zoom);
-    const working=state.outdoors&&state.activity&&!task&&!reduced;
-    const frame=reduced||(!task&&state.resting&&!working)||lod<2?0:Math.floor((working?tick*3:state.stride*4))%8;
-    const action=lod>=2?(task?.carrying && task.slaughter ? "Carcass" : task?.action??(working?state.activity:null)):null;
+    const working=state.outdoors&&state.activity&&!task;
+    const action=lod>=2?walkerAction(task,working?state.activity:null):null;
+    const idle=task?!!task.blocked:state.resting&&!working||state.blocked;
+    const frame=walkerFrame(working?tick*12:state.stride*4,lod,reduced,idle,action);
     updateTexture(state,p,frame,lod,action);
     sprite.alpha=Math.min(1,(zoom-DETAIL_THRESHOLD)*2);
     const scale=height/sprite.texture.height;sprite.scale.set(state.left?-scale:scale,scale);
@@ -244,7 +247,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     const i=Math.min(Math.floor(state.distance),path.length-1),x=path[i][0],tx=path[i+1]?.[0]??x;
     if(tx!==x)state.left=tx<x;
   }
-  function clear(){for(const state of figures.values())discard(state);figures.clear();visible.clear();pending=false;painted=false;memory.trim();lastTick=null;}
+  function clear(){for(const state of figures.values())discard(state);figures.clear();visible.clear();pending=false;painted=false;textures.trim();memory.trim();lastTick=null;}
   function update(population,camera,tick,moved){
     if(camera.zoom<=DETAIL_THRESHOLD){if(!figures.size)return false;clear();return true;}
     const onlyPlanning=!moved&&tick===lastTick&&revision===findPath.revision;
@@ -286,7 +289,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     let changed=painted||(!onlyPlanning&&previouslyPainted);
     if(onlyPlanning)painted||=previouslyPainted;
     for(const [p,state] of figures)if(!visible.has(p)){discard(state);figures.delete(p);changed=true;}
-    memory.trim();
+    textures.trim();memory.trim();
     return changed;
   }
   function pick(camera,x,y){
@@ -310,3 +313,4 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
   }
   return {update,pick,clear,visibleCount,get planning(){return pending;}};
 }
+

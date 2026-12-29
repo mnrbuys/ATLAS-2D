@@ -299,6 +299,7 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
           else if (pass) {
             const done = current.rows.filter(r=>r.done===r.cells.length).length;
             info.push(done+" of "+current.rows.length+" rows complete.");
+            info.push(pass.speed+" cells/day per unskilled farmer, before walking time.");
             if (!current.tasks.size) info.push("Waiting for an available farmer and a clear route.");
           } else if (plowRequested) info.push("Plowing requested.");
           else if (current.crop==="fallow") info.push("Choose a crop to start farming.");
@@ -357,3 +358,4 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     },
   };
 }
+

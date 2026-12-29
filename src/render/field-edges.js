@@ -1,5 +1,6 @@
+import { FIELD_EDGE } from "./field-margin.js";
 import { clamp, hash, mix } from '../math.js';
-import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
+import { project } from '../world/grid.js';
 
 // Step 5: weathered, irregular field margins. Grass and weeds creep in from
 // every side by a varying amount, crops and furrows thin out towards the
@@ -34,7 +35,7 @@ export function paintFieldEdges(ctx, field, {frozen, season, lod, soil, stage}) 
   const shape = outline(field);
   const n = shape.length, seed = (field.id ?? 0) * 13 + 7;
   const tone = frozen ? GRASS.winter : GRASS[season] ?? GRASS.summer;
-  const margin = PLACEMENT_CELL_SIZE / 2;
+  const margin = FIELD_EDGE.verge;
   // Signed area tells us which side of each edge is inside.
   let area = 0;
   for (let i = 0; i < n; i++) {
@@ -79,7 +80,7 @@ export function paintFieldEdges(ctx, field, {frozen, season, lod, soil, stage}) 
     // The headland: turning ground at the two ends of the furrows.
     const endEdge = alongU ? Math.abs(dv) > Math.abs(du) : Math.abs(du) > Math.abs(dv);
     if (worked && endEdge) {
-      const depth = margin * 2.6, wob = [];
+      const depth = margin * 1.8, wob = [];
       for (let k = 0; k <= count; k++) {
         const t = k / count, d = travelled + length * t;
         const r = depth * (.8 + noise(seed, d, .7, 806) * .4);
@@ -151,3 +152,4 @@ export function paintFieldEdges(ctx, field, {frozen, season, lod, soil, stage}) 
   }
   ctx.restore();
 }
+

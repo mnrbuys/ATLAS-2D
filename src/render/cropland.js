@@ -1,3 +1,4 @@
+import { FIELD_EDGE, cropInset, soilFringe } from "./field-margin.js";
 import { fieldTone, fieldRowStyle } from "./landscape-material.js";
 import { paintFieldRows } from "./land-use.js";
 import { roadPlacementCell } from "./roads.js";
@@ -37,7 +38,7 @@ function featherSoil(context, field, left, top, width, height) {
   const image = ink.createImageData(width, height);
   const poly = fieldPoly(field);
   const { u0, v0, u1, v1 } = field;
-  const fringe = Math.min(.17, (u1 - u0) * .29, (v1 - v0) * .29);
+  const fringe = soilFringe(u1-u0,v1-v0);
   for (let py = 0; py < height; py++) {
     const y = top + py + .5;
     for (let px = 0; px < width; px++) {
@@ -101,7 +102,7 @@ function cropRows(context, field, frozen, growth, wind) {
   const runsAlongU = u1-u0 >= v1-v0;
   const [start,end,across,opposite] = runsAlongU ? [u0,u1,v0,v1] : [v0,v1,u0,u1];
   const point = (length,row) => runsAlongU ? project(length,row) : project(row,length);
-  const inset = Math.min(.10,(end-start)*.20);
+  const inset = Math.min(FIELD_EDGE.furrow,(end-start)*.20);
   const rows = Math.max(1,Math.round((opposite-across)*6));
   const slots = Math.max(2,Math.round((end-start)*13));
   const ridgeWidth = Math.min(2.5,(opposite-across)*TILE_HEIGHT/(rows*1.5));
@@ -132,8 +133,8 @@ function cropRows(context, field, frozen, growth, wind) {
   if (!CROP_COLORS[crop] || stage === "Plowed") return [];
   const full = stage === "Growing" || stage === "Ripe";
   const stubble = stage === "Stubble";
-  const alongInset = Math.min(.16,(end-start)*.25);
-  const rowInset = Math.min(.16,(opposite-across)*.25);
+  const alongInset = cropInset(end-start);
+  const rowInset = cropInset(opposite-across);
   const plantedRows = Math.max(1,Math.round((opposite-across-2*rowInset)*(full ? 11 : stubble ? 8 : 9)));
   const perRow = Math.max(1,Math.round((end-start-2*alongInset)*(full ? 22 : stubble ? 16 : 19)));
   const poly = fieldPoly(field), shaped = Boolean(field.poly);
@@ -234,4 +235,5 @@ export function makePlacementObstacles(terrain, waterways, roads) {
     return "";
   };
 }
+
 
