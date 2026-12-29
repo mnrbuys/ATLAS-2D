@@ -420,7 +420,7 @@ async function start() {
     measure("Renderer: animation", () => renderer.present(camera, now, animate, redraw || villagersChanged, local, paused));
     measure("Overlay: clouds", () => clouds.draw(camera, now, moved || pauseChanged, paused, air));
     measure("Overlay: contours", () => contours.draw(camera, now, moved));
-    drawBoats(population.villages, camera, calendar.tick);
+    drawBoats(population.villages, camera, calendar.tick, paused ? 0 : dt, detailOpacity);
     measure("Overlay: navigation", () => navigation.draw(pointer));
     measure("UI: tools and inspectors",()=>{
       fieldTool.draw(now, moved, renderer.fieldLod);

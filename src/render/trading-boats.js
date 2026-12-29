@@ -1,3 +1,7 @@
+import { buildingLOD } from "../systems/BuildingRenderer.js";
+import { structureSurface } from "./building-art.js";
+import { boatModel, heave, paintBoat, paintRipples, paintWater } from "./boat-art.js";
+import { hash } from "../math.js";
 import { project } from "../world/grid.js";
 import { voyageProgress } from "../systems/Shipping.js";
 import { VESSELS } from "../systems/harbour.js";
@@ -31,99 +35,92 @@ function alongside(edge) {
   return Math.atan2(y,x);
 }
 
-function paint(ctx, tier, heading, scale, moored) {
-  const beam = [0,1.6,2.5,3.2][tier];
-  ctx.save();
-  ctx.scale(scale, scale);
-  ctx.save();
-  ctx.rotate(heading);
-  ctx.lineWidth = .45;
-  ctx.strokeStyle = "#e9f7ebaa";
-  if (!moored) for (const side of [-1,1]) {
-    ctx.beginPath();
-    ctx.moveTo(5,0);
-    ctx.quadraticCurveTo(0,side*(beam+1),-11,side*(beam+2));
-    ctx.stroke();
-  }
-  ctx.fillStyle = "#a96b37";
-  ctx.strokeStyle = "#412918";
-  ctx.beginPath();
-  ctx.moveTo(-7,0);
-  ctx.bezierCurveTo(-3,-beam*1.35,3,-beam*1.35,7,0);
-  ctx.bezierCurveTo(3,beam*1.35,-3,beam*1.35,-7,0);
-  ctx.fill(); ctx.stroke();
-  ctx.fillStyle = "#603c25";
-  ctx.beginPath(); ctx.ellipse(0,0,5,beam*.67,0,0,Math.PI*2); ctx.fill();
-  ctx.fillStyle = "#deb777";
-  for (const x of [-3.5,-1,1.5]) ctx.fillRect(x,-beam*.6,1.7,beam*1.2);
-  if (tier === 1 && !moored) {
-    ctx.strokeStyle = "#e3bd86";
-    ctx.beginPath(); ctx.moveTo(-4,-4); ctx.lineTo(-2,3); ctx.stroke();
-  }
-  ctx.restore();
-  if (tier > 1 && !moored) {
-    ctx.lineWidth = .45;
-    ctx.strokeStyle = "#422c1c";
-    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,-11); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-5,-10); ctx.lineTo(4,-9);
-    ctx.quadraticCurveTo(6,-6,5,-3); ctx.lineTo(-4,-4);
-    ctx.quadraticCurveTo(-3,-7,-5,-10);
-    ctx.fillStyle = "#fff0c4";
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = tier === 3 ? "#a5412a" : "#567575";
-    for (const x of [-3,0,3]) {
-      ctx.beginPath(); ctx.moveTo(x,-9.7+x*.1); ctx.lineTo(x+1,-9.6+x*.1);
-      ctx.quadraticCurveTo(x+2.5,-6,x+2,-3.5+x*.1);
-      ctx.lineTo(x+1,-3.6+x*.1); ctx.quadraticCurveTo(x+1.5,-6,x,-9.7+x*.1); ctx.fill();
-    }
-  }
-  ctx.restore();
+// The wake can reach nearly two half-lengths astern. Keep the water and
+// hull in separate cached textures so only the hull follows the swell.
+function prepare(sprite, heading, lod, moored) {
+  const model = boatModel(sprite.tier, heading);
+  const extent = sprite.extent;
+  const bounds = [-extent,-extent,extent,extent];
+  const resolution = [4,2,1][lod];
+  const water = structureSurface(bounds,c=>paintWater(c,model,lod,moored),resolution);
+  const hull = structureSurface(bounds,c=>paintBoat(c,model,lod,moored),resolution);
+  const {canvas} = sprite;
+  canvas.width = canvas.height = water.canvas.width;
+  Object.assign(sprite,{model,heading,lod,moored,water,hull,last:-Infinity});
 }
 
-// Only active charters have sprites. Move a small canvas with the boat so
-// sailing never invalidates the terrain or a screen-sized overlay.
+function compose(sprite, seconds) {
+  const {canvas,water,hull,model,moored,phase,extent} = sprite;
+  const c = canvas.getContext("2d"), r = water.resolution;
+  c.setTransform(r,0,0,r,extent*r,extent*r);
+  c.clearRect(-extent,-extent,extent*2,extent*2);
+  c.drawImage(water.canvas,-extent,-extent,water.width,water.height);
+  if (sprite.lod===0) paintRipples(c,model,moored,seconds+phase*5);
+  const rise = sprite.lod===0 ? heave(seconds,phase,moored) : 0;
+  c.drawImage(hull.canvas,-extent,-extent+rise,hull.width,hull.height);
+  sprite.last=seconds;
+}
+
 export function makeBoatLayer(map, probe) {
   const sprites = new Map();
-  return (villages, camera, day) => {
+  let lod = 2, seconds = 0;
+  return (villages, camera, day, dt=0, opacity=1) => {
+    lod = buildingLOD(camera.zoom,lod);
+    if (!camera.reducedMotion) seconds += dt;
     for (const sprite of sprites.values()) sprite.active = false;
-    for (const village of villages) for (const trip of village.voyages ?? []) {
+    const visible = opacity > .01 ? villages : [];
+    for (const village of visible) for (const trip of village.voyages ?? []) {
       const {leg, duration, returning, atSea} = voyageProgress(trip, day);
-      if (atSea || camera.zoom < .25) continue;
+      if (atSea) continue;
       let sprite = sprites.get(trip);
       if (!sprite) {
-        const canvas = document.createElement("canvas");
-        canvas.className = "trading-boats";
-        canvas.setAttribute("aria-hidden","true");
-        canvas.width = canvas.height = 192;
-        canvas.style.width = canvas.style.height = "96px";
-        map.append(canvas);
-        sprite = {canvas, locate:track(probe.course(trip.origin))};
+        const tier = VESSELS[trip.kind].draft;
+        const {half,clearance} = boatModel(tier,0);
+        const extent = Math.ceil(2*half+2);
+        const phase = hash(Math.round(trip.origin[0]*16),Math.round(trip.origin[1]*16));
+        sprite = {tier,extent,phase,clearance,locate:track(probe.course(trip.origin))};
         sprites.set(trip,sprite);
       }
       sprite.active = true;
-      // Give the player a day to see the boat cast off even when the
-      // estuary is thousands of screen widths away.
-      const harbour = Math.min(.25, 32 / (sprite.locate.lengthInPixels || 1));
+      const length = sprite.locate.lengthInPixels;
+      const harbour = Math.min(.25, 32 / (length || 1));
       const progress = leg < 1 ? leg*harbour : harbour + (1-harbour)*((leg-1)/(duration-1))**2;
-      const [x,y,angle] = sprite.locate(progress);
+      let [x,y,angle] = sprite.locate(progress);
+      const moored = leg===0 || !length;
+      const heading = moored && trip.edge!=null ? alongside(trip.edge) : angle + (returning ? Math.PI : 0);
+      // Berths are sampled half a cell offshore. Allow for the wider hulls
+      // and ease back onto the surveyed course within the first few pixels.
+      if (trip.edge!=null && progress*length<6) {
+        const [u,v] = [[0,-1],[1,0],[0,1],[-1,0]][trip.edge];
+        const offset = sprite.clearance*(1-progress*length/6);
+        const [a,b] = project(u,v);
+        x += a*offset;
+        y += b*offset;
+      }
       const [sx,sy] = camera.screenAt(x,y);
+      const radius = sprite.extent*camera.zoom;
+      if (sx < -radius || sy < -radius || sx > camera.width+radius || sy > camera.height+radius) {
+        if (sprite.canvas) sprite.canvas.style.display = "none";
+        continue;
+      }
+      if (!sprite.canvas) {
+        const canvas = sprite.canvas = document.createElement("canvas");
+        canvas.className = "trading-boats";
+        canvas.setAttribute("aria-hidden","true");
+        map.append(canvas);
+      }
       const {canvas} = sprite;
-      canvas.hidden = sx < -48 || sy < -48 || sx > camera.width+48 || sy > camera.height+48;
-      if (canvas.hidden) continue;
-      canvas.style.transform = 'translate('+ (sx-48) +'px,'+ (sy-48) +'px)';
-      const moored = leg === 0;
-      const heading = moored && trip.edge != null ? alongside(trip.edge) : angle + (returning ? Math.PI : 0);
-      if (sprite.heading === heading && sprite.zoom === camera.zoom && sprite.moored === moored) continue;
-      sprite.moored = moored;
-      sprite.heading = heading;
-      sprite.zoom = camera.zoom;
-      const ctx = canvas.getContext("2d"), tier = VESSELS[trip.kind].draft;
-      ctx.setTransform(2,0,0,2,96,96);
-      ctx.clearRect(-48,-48,96,96);
-      paint(ctx,tier,heading,Math.max(.6,camera.zoom*(.25+tier*.14)),moored);
+      canvas.style.display = "";
+      canvas.style.opacity = opacity;
+      canvas.style.width = canvas.style.height = (2*radius)+"px";
+      canvas.style.transform = 'translate('+ (sx-radius) +'px,'+ (sy-radius) +'px)';
+      if (sprite.heading!==heading || sprite.lod!==lod || sprite.moored!==moored)
+        prepare(sprite,heading,lod,moored);
+      if (sprite.last===-Infinity || (lod===0 && seconds-sprite.last>=1/30))
+        compose(sprite,seconds);
     }
     for (const [trip,sprite] of sprites) if (!sprite.active) {
-      sprite.canvas.remove();
+      sprite.canvas?.remove();
       sprites.delete(trip);
     }
   };
