@@ -1,11 +1,13 @@
 import { hash } from '../math.js';
 import { Road } from '../world/roads.js';
+import { roadPalette } from './road-dressing.js';
 
 const textures = new Map();
 
-export function roadSurfacePattern(ctx,surface){
+export function roadSurfacePattern(ctx,surface,season){
   const pixelScale=5,size=36;
-  let canvas=textures.get(surface);
+  const frozen=season==="winter",key=surface+"/"+Number(frozen);
+  let canvas=textures.get(key);
   if(!canvas){
     canvas=document.createElement('canvas');
     canvas.width=canvas.height=size*pixelScale;
@@ -15,7 +17,7 @@ export function roadSurfacePattern(ctx,surface){
     const colors=stone?['#929687','#a4a28d','#a3a694','#83887a','#b2ae99','#8d9185']
       :surface===Road.GRAVEL?['#8f7558','#a68968','#b09d7e','#675747','#987d61']
         :['#937857','#9f805c','#6e5742','#765c47'];
-    c.fillStyle=stone?'#696d61':surface===Road.GRAVEL?'#826b50':'#795f49';
+    c.fillStyle=roadPalette(surface,season)[0];
     c.fillRect(0,0,size,size);
     const cols=stone?29:46,rows=stone?36:48,sx=size/cols,sy=size/rows;
     for(let row=-1;row<=rows;row++)for(let col=-1;col<=cols;col++){
@@ -35,9 +37,11 @@ export function roadSurfacePattern(ctx,surface){
         c.beginPath();c.ellipse(x,y,w*.65,h*.62,hash(u,v,54)*Math.PI,0,2*Math.PI);c.fill();
       }
     }
-    textures.set(surface,canvas);
+    if(frozen){c.fillStyle="#bec8c332";c.fillRect(0,0,size,size);}
+    textures.set(key,canvas);
   }
   const pattern=ctx.createPattern(canvas,'repeat');
   pattern.setTransform(new DOMMatrix().scale(1/pixelScale));
   return pattern;
 }
+

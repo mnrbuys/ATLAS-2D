@@ -3,6 +3,7 @@ import { Road, ROAD_SURFACES } from "../world/roads.js";
 import { PLACEMENT_CELL_SIZE, TILE_HEIGHT, project, unproject } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
 import { paintCloseRoadDetail } from "./road-detail.js";
+import { paintWheelTracks, roadPalette } from "./road-dressing.js";
 
 // A cell's projected height sets the nominal width unit for road profiles.
 const cellWidth = TILE_HEIGHT * PLACEMENT_CELL_SIZE;
@@ -81,9 +82,10 @@ function paving(context, at, from, to, half, seed, tier) {
   }
 }
 
-function paintSurface(context, segments, surface, tier) {
+function paintSurface(context, segments, surface, tier, season) {
   if (!segments.length) return;
-  const {width, edge, fill, light, dark} = SURFACES[surface];
+  const {width, edge} = SURFACES[surface];
+  const [fill,light,dark]=roadPalette(surface,season);
   context.lineCap = "round";
   for (const [size, color] of [
     [width + 2.7, edge + "26"], [width + 1.2, edge + "55"], [width, fill + "9c"], [width - 1.2, fill + "de"],
@@ -100,16 +102,13 @@ function paintSurface(context, segments, surface, tier) {
   if (tier === 0) return;
   if (tier === 2) {
     paintCloseRoadDetail(context,segments,surface,width);
+    paintWheelTracks(context,segments,surface,width,tier,season);
     return;
   }
 
   for (const {p, q, nx, ny, seed} of segments) {
     const [x, y] = p, [xx, yy] = q;
-    if (surface === Road.MUD) {
-      for (const offset of [-1.2, 1.2]) {
-        stroke(context, [[x+nx*offset,y+ny*offset], [xx+nx*offset,yy+ny*offset]], .43, dark + "aa");
-      }
-    } else if (surface === Road.STONE) {
+    if (surface === Road.STONE) {
       const run = Math.hypot(xx-x, yy-y);
       const at = (d, across) => [mix(x,xx,d/run) + nx*across, mix(y,yy,d/run) + ny*across];
       paving(context, at, 0, run, width * (.37 + hash(seed, 0, 35) * .077), seed, tier);
@@ -124,6 +123,7 @@ function paintSurface(context, segments, surface, tier) {
       context.fillRect(mix(x,xx,t) + nx*offset, mix(y,yy,t) + ny*offset, size, size * .63);
     }
   }
+  paintWheelTracks(context,segments,surface,width,tier,season);
 }
 
 function makeRamp(segments, first, step, limit, surface) {
@@ -146,7 +146,7 @@ function makeRamp(segments, first, step, limit, surface) {
   return {samples, run};
 }
 
-function paintRamp(context, ramp, rise, half, deckNormal, surface, tier, stone) {
+function paintRamp(context, ramp, rise, half, deckNormal, surface, tier, stone, season) {
   if (!ramp.run) return;
   const {samples, run} = ramp;
   const offsets = samples.map(({point}, i) => {
@@ -241,6 +241,7 @@ function paintRamp(context, ramp, rise, half, deckNormal, surface, tier, stone) 
       if (stone) stroke(context, [at(d-step*.5,0),at(d+step*.5,0)], .20, "#c4c0ad");
     }
   }
+  paintDeckWear(context,at,run,half,stone,tier,season,seed);
   context.restore();
   for (const side of [-half, half]) {
     stroke(context, profile.map(d => at(d,side)), .42, stone ? "#66685c" : "#654931");
@@ -344,7 +345,45 @@ function paintBridgeShadow(context, start, end, length, half) {
   context.restore();
 }
 
-function paintBridge(context, bridge, tier) {
+// Worn deck lanes meet the ruts at each approach. Timber and stone
+// remain visible beneath these translucent marks, even in winter.
+function paintDeckWear(ctx,at,length,half,stone,tier,season,seed) {
+  if(tier<2)return;
+  const dark=new Path2D(),light=new Path2D(),frost=new Path2D();
+  for(const side of [-1,1]){
+    const lane=side*half*.45, step=tier===2?2.3:4.5;
+    for(let d=0;d<length;d+=step){
+      const end=Math.min(length,d+step),wear=hash(seed,Math.round(d*10),side+349);
+      dark.moveTo(...at(d,lane));dark.lineTo(...at((d+end)/2,lane+(wear-.5)*.16));dark.lineTo(...at(end,lane));
+      if(tier===2&&wear>.34){light.moveTo(...at(d,lane));light.lineTo(...at(end,lane));}
+    }
+    if(season==="winter"){
+      const edge=side*half*.77;
+      frost.moveTo(...at(0,edge));
+      for(let d=1.5;d<length;d+=1.5)frost.lineTo(...at(d,edge+(hash(seed,Math.round(d*10),350)-.5)*.2));
+      frost.lineTo(...at(length,edge));
+    }
+  }
+  ctx.strokeStyle=stone?"#55594b35":"#4f392b42";ctx.lineWidth=half*.28;ctx.stroke(dark);
+  if(tier===2){ctx.strokeStyle=stone?"#d8d4c069":"#c5a47b6a";ctx.lineWidth=half*.1;ctx.stroke(light);}
+  if(season==="winter"){ctx.strokeStyle="#d8e0d4b9";ctx.lineWidth=half*.13;ctx.stroke(frost);}
+}
+
+// Small wedge-shaped masonry cutwaters at internal piers. They are
+// decorative faces on the existing bridge, with no changes to collision.
+function paintCutwaters(ctx,at,length,half,depth,spans){
+  const span=length/spans;
+  for(let i=1;i<spans;i++){
+    const d=i*span,w=Math.min(1.15,span*.05),base=depth-.14,tip=half+1.2;
+    polygon(ctx,[at(d-w,half,2.1),at(d,tip,3.0),at(d,tip,base),at(d-w,half,base)],"#777c6c");
+    polygon(ctx,[at(d,tip,3.0),at(d+w,half,2.1),at(d+w,half,base),at(d,tip,base)],"#515d55");
+    for(let y=4;y<base;y+=1.15)stroke(ctx,[at(d-w,half,y),at(d,tip,y+.08),at(d+w,half,y)],.14,"#414e4699");
+    stroke(ctx,[at(d-w,half,base-.5),at(d,tip,base-.42),at(d+w,half,base-.5)],.38,"#3f534caa");
+    polygon(ctx,[at(d-w,half,2.1),at(d+w,half,2.1),at(d,tip,3)],"#a1a38f");
+  }
+}
+
+function paintBridge(context, bridge, tier, season) {
   const {start, end, surface, ramps, rise} = bridge;
   const dx = end[0] - start[0], dy = end[1] - start[1];
   const length = Math.hypot(dx, dy);
@@ -362,7 +401,7 @@ function paintBridge(context, bridge, tier) {
 
   context.lineCap = "butt";
   paintBridgeShadow(context,start,end,length,half);
-  for (const ramp of ramps) paintRamp(context, ramp, rise, half, [nx,ny], surface, tier, stone);
+  for (const ramp of ramps) paintRamp(context, ramp, rise, half, [nx,ny], surface, tier, stone, season);
   if (stone) {
     const spans = Math.max(1, Math.round(length / 27));
     const span = length / spans;
@@ -397,9 +436,11 @@ function paintBridge(context, bridge, tier) {
       }
       for (let i = 0; i < spans; i++) dressStoneArch(context,at,i*span,span,half,depth);
       context.restore();
+      paintCutwaters(context,at,length,half,depth,spans);
     }
     slab(0, length, -half, half, "#a6a593");
     if (tier > 0) paving(context, at, 0, length, half * .86, Math.round(start[0] + start[1]), tier);
+    paintDeckWear(context,at,length,half,true,tier,season,Math.round(start[0]+start[1]));
     if (tier === 2) {
       paintParapets(context,at,length,half);
       return;
@@ -431,12 +472,14 @@ function paintBridge(context, bridge, tier) {
       stroke(context, [at(d,-half), at(d,half)], .44, "#634d36");
     }
   }
+  paintDeckWear(context,at,length,half,false,tier,season,Math.round(start[0]+start[1]));
   for (const side of [-half, half]) {
     if (tier === 2) {
       rail(side, -.48, .37, "#593f2d");
       for (let d = .56; d < length; d += 5.7) {
         stroke(context, [at(d,side,-2.35),at(d,side,.73)], .95, "#5c422e");
         stroke(context, [at(d+.24,side,-2.29),at(d+.24,side,.42)], .28, "#a88458");
+        const [x,y]=at(d,side,-1.38);context.fillStyle="#4a4034";context.fillRect(x-.14,y-.14,.28,.28);
       }
     }
     rail(side, -1.35, 1.05, "#654931");
@@ -738,19 +781,19 @@ export function makeRoadPainter(roads, waterways, landAt = () => true) {
     return section;
   }
 
-  function paint(context, [left, top, right, bottom], crossings, tier) {
+  function paint(context, [left, top, right, bottom], crossings, tier, season) {
     if (crossings) {
       for (const bridge of bridges) {
         const [x, y] = bridge.start, [xx, yy] = bridge.end;
         if (Math.max(x,xx)+28 >= left && Math.min(x,xx)-28 <= right
-          && Math.max(y,yy)+28 >= top && Math.min(y,yy)-28 <= bottom) paintBridge(context, bridge, tier);
+          && Math.max(y,yy)+28 >= top && Math.min(y,yy)-28 <= bottom) paintBridge(context, bridge, tier, season);
       }
       return;
     }
     const local = near(left-10,top-10,right+10,bottom+10).filter(({p, ramp}) =>
       !ramp && p[0]>=left-10 && p[0]<=right+10 && p[1]>=top-10 && p[1]<=bottom+10);
     for (const surface of [Road.MUD, Road.GRAVEL, Road.STONE]) {
-      paintSurface(context, local.filter(segment => segment.surface === surface), surface, tier);
+      paintSurface(context, local.filter(segment => segment.surface === surface), surface, tier, season);
     }
   }
 
@@ -800,3 +843,4 @@ export function makeRoadPainter(roads, waterways, landAt = () => true) {
 
   return {paint, distance, walkingSpeed, bridgeAt, occupies, prepare, add, remove, pick, existing};
 }
+

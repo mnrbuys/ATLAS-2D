@@ -6,17 +6,13 @@ import { setPastureRoadProbe, pastureRoadsChanged } from './pasture-art.js';
 import { paintCloseRoadDetail } from './road-detail.js';
 import { paintRoadSurfaceAreas } from './road-surface-area.js';
 import { paintRaggedEdges, paintRoadWear, roadCoreFraction } from './road-wear.js';
+import { paintRoadsideDetails, paintWheelTracks, roadPalette } from './road-dressing.js';
 
 const cellWidth = TILE_HEIGHT * PLACEMENT_CELL_SIZE;
 const roadWidth = surface => ROAD_SURFACES[surface].widthCells * cellWidth;
 const bucketSize = 64;
 const key = (x,y) => `${x},${y}`;
-const colors = {
-  [Road.STONE]: ['#77786c','#a5a697','#5b5f57'],
-  [Road.GRAVEL]: ['#786047','#987657','#5b4938'],
-  [Road.MUD]: ['#786047','#987657','#5b4938'],
-};
-export function makeCellRoadPainter(roads, waterways, landAt) {
+export function makeCellRoadPainter(roads, waterways, landAt=()=>true, vergeClear=()=>true) {
   const base=makeRoadPainter(roads,waterways,landAt);
   setPastureRoadProbe((u,v)=>base.occupies(roadPlacementCell(u,v,PLACEMENT_CELL_SIZE)));
   const ground=new Set(), buckets=new Map(), roadCells=new Map();
@@ -34,6 +30,7 @@ export function makeCellRoadPainter(roads, waterways, landAt) {
     let found=roadCells.get(id);
     if(found===undefined){
       found=base.occupies(roadPlacementCell(cu*PLACEMENT_CELL_SIZE,cv*PLACEMENT_CELL_SIZE,PLACEMENT_CELL_SIZE));
+      if(roadCells.size>=32768)roadCells.clear();
       roadCells.set(id,found);
     }
     return found;
@@ -61,13 +58,13 @@ export function makeCellRoadPainter(roads, waterways, landAt) {
     return [...found].filter(({p,q})=>Math.max(p[0],q[0])>=left-12&&Math.min(p[0],q[0])<=right+12
       &&Math.max(p[1],q[1])>=top-12&&Math.min(p[1],q[1])<=bottom+12);
   }
-  function paintCorridors(ctx,segments,tier){
+  function paintCorridors(ctx,segments,tier,season){
     if(!segments.length)return;
     ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
     for(const surface of [Road.MUD,Road.GRAVEL,Road.STONE]){
       const group=segments.filter(s=>s.surface===surface && !s.ramp);
       if(!group.length)continue;
-      const width=roadWidth(surface),[baseColor,light,dark]=colors[surface];
+      const width=roadWidth(surface),[baseColor,light,dark]=roadPalette(surface,season);
       const line=()=>{ctx.beginPath();for(const {p,q} of group){ctx.moveTo(...p);ctx.lineTo(...q);}};
       // Faint feather, then a solid core with an irregular verge on top.
       line();ctx.lineWidth=width+.6;ctx.strokeStyle=dark;ctx.globalAlpha=.07;ctx.stroke();
@@ -89,17 +86,25 @@ export function makeCellRoadPainter(roads, waterways, landAt) {
         }
       }
       ctx.globalAlpha=1;
-      paintRoadWear(ctx,group,surface,width,tier);
-      paintRoadSurfaceAreas(ctx,group,surface,tier,baseColor);
+      const commonBed=paintRoadSurfaceAreas(ctx,group,surface,tier,baseColor,season);
+      const wideAt=commonBed?.size?(x,y)=>{
+        const [u,v]=unproject(x,y);
+        return commonBed.has(key(Math.floor(u/PLACEMENT_CELL_SIZE)*PLACEMENT_CELL_SIZE,Math.floor(v/PLACEMENT_CELL_SIZE)*PLACEMENT_CELL_SIZE));
+      }:()=>false;
+      paintWheelTracks(ctx,group,surface,width,tier,season,wideAt);
+      paintRoadWear(ctx,group,surface,width,tier,season);
+      paintRoadsideDetails(ctx,group,surface,width,tier,{season,shared:roadAt,wideAt,
+        clear:(x,y)=>landAt(x,y)&&waterways.distance(x,y)>3&&vergeClear(x,y)});
     }
     ctx.restore();
   }
   return {...base,
-    paint(ctx,bounds,crossings,tier){
-      if(!crossings){paintCorridors(ctx,nearby(bounds),tier);return;}
-      base.paint(ctx,bounds,true,tier);
+    paint(ctx,bounds,crossings,tier,season){
+      if(!crossings){paintCorridors(ctx,nearby(bounds),tier,season);return;}
+      base.paint(ctx,bounds,true,tier,season);
     },
     add(prepared){base.add(prepared);change(prepared,true);pastureRoadsChanged();},
     remove(section){base.remove(section);change(section,false);pastureRoadsChanged();},
   };
 }
+
