@@ -224,6 +224,7 @@ export function createBuildingRenderer(pixi,world,manager){
     entranceMarker.poly(arrow.flat()).fill({color:ink,alpha:.95}).stroke({color:edge,width:1.1/zoom,alpha:.9});
   }
   return {
+    visibleCount:()=>entries.size,
     changed(placement){const changed=dirty||previousPlacement!==placement||roadRevision!==pastureRoadRevision;dirty=false;previousPlacement=placement;roadRevision=pastureRoadRevision;return changed;},
     draw(camera,snow,placement){
       const lod=buildingLOD(camera.zoom,currentLOD);currentLOD=lod;

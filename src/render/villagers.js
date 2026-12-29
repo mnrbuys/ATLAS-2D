@@ -234,5 +234,14 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth){
     }
     return closest;
   }
-  return {update,pick,clear};
+  function visibleCount(camera){
+    let n=0;
+    for(const {sprite} of figures.values()){
+      if(!sprite.visible||sprite.alpha<=0)continue;
+      const [x,y]=camera.screenAt(sprite.x,sprite.y);
+      if(x>=0&&x<camera.width&&y>=0&&y<camera.height)n++;
+    }
+    return n;
+  }
+  return {update,pick,clear,visibleCount};
 }

@@ -1,23 +1,47 @@
-const { chromium } = require('playwright');
-const fs = require('node:fs');
-(async () => {
-  fs.mkdirSync('benchmark-results', { recursive: true });
-  const browser = await chromium.launch({headless:true,args:['--disable-dev-shm-usage']});
-  const page = await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
-  const errors=[];
-  page.on('pageerror', error=>errors.push(error.message));
-  const response=await page.goto('http://<scrubbed-url-domain>/index.html?perf=1',{waitUntil:'domcontentloaded',timeout:60000});
-  if(!response.ok())throw Error(`HTTP ${response.status()}`);
-  await page.waitForTimeout(20000);
-  const state=await page.evaluate(()=>({notice:document.getElementById('notice')?.textContent,noticeHidden:document.getElementById('notice')?.hidden,monitor:!!document.getElementById('atlas-perf-monitor'),timings:globalThis.atlasPerformanceTimings?.getTimings?.()||[]}));
-  await page.screenshot({path:'benchmark-results/atlas-smoke.png',fullPage:true});
-  if(errors.length)throw Error('Browser errors: '+errors.join(' | '));
-  if(!state.noticeHidden)throw Error('Atlas did not finish loading: '+state.notice);
-  if(!state.monitor)throw Error('Performance monitor missing with ?perf=1');
-  if(!state.timings.some(x=>x.name==='Total frame CPU'&&x.samples>0))throw Error('Game loop timing not recorded');
-  // This measures a reproducible idle start-page scene, not settlement performance.
-  const result={scenario:'idle start page, 1440x900, DPR 1, headless Chromium, 20 s warmup',timestamp:new Date().toISOString(),timings:state.timings,errors};
-  fs.writeFileSync('benchmark-results/results.json',JSON.stringify(result,null,2));
-  console.log(JSON.stringify(result,null,2));
-  await browser.close();
-})().catch(error=>{console.error(error);process.exitCode=1;});
+const {chromium}=require("playwright");
+const fs=require("node:fs");
+const assert=require("node:assert/strict");
+const base=process.env.ATLAS_URL||"http://127.0.0.1:8765/";
+const duration=Number(process.env.ATLAS_SAMPLE_MS||30000);
+const runs=Number(process.env.ATLAS_RUNS||1);
+const scenes=[
+  ["overview","",false],
+  ["winchester","place=winchester&zoom=2",false],
+  ["winchester-pan","place=winchester&zoom=4",true],
+  ["dorset-pan","place=dorset-coast&zoom=4",true]
+];
+async function main(){
+  assert(Number.isInteger(runs)&&runs>0&&duration>=1000);
+  fs.mkdirSync("benchmark-results",{recursive:true});
+  const browser=await chromium.launch({headless:true,args:["--disable-dev-shm-usage"]});
+  const results=[];
+  try{
+    for(let run=1;run<=runs;run++)for(const [name,params,pan] of scenes){
+      const page=await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1});
+      const errors=[];
+      page.on("pageerror",err=>errors.push(err.message));
+      const response=await page.goto(new URL("index.html?perf=1&"+params,base).href,{waitUntil:"domcontentloaded",timeout:180000});
+      assert(response.ok(),"Failed to load Atlas");
+      await page.waitForFunction(()=>document.querySelector("#notice")?.hidden&&
+        globalThis.atlasBenchmark?.read().scene?.pending===false,null,{timeout:180000,polling:500});
+      const readyMs=await page.evaluate(()=>performance.now());
+      await page.waitForTimeout(15000);
+      const start=await page.evaluate(()=>{atlasBenchmark.reset();return atlasBenchmark.read().scene;});
+      if(params)assert.equal(start.zoom,pan?4:2);
+      if(pan)await page.keyboard.down("ArrowRight");
+      await page.waitForTimeout(duration);
+      if(pan)await page.keyboard.up("ArrowRight");
+      const data=await page.evaluate(()=>atlasBenchmark.read());
+      assert.deepEqual(errors,[]);
+      assert(data.interval.samples>0&&data.timings.some(x=>x.name==="Total frame CPU"&&x.samples>0));
+      assert(Number.isFinite(data.scene.terrainMiB));
+      if(pan)assert.notEqual(data.scene.x,start.x,"Camera did not pan");
+      results.push({run,name,browser:browser.version(),readyMs,start,...data});
+      fs.writeFileSync("benchmark-results/results.json",JSON.stringify(results,null,2));
+      console.log(name,JSON.stringify(data.interval));
+      await page.screenshot({path:"benchmark-results/"+name+"-"+run+".png"});
+      await page.close();
+    }
+  }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

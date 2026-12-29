@@ -1,3 +1,5 @@
+import {chunkStats} from "../performance-stats.js";
+import {measure} from "../performance-timings.js";
 import { buildingLOD } from "../systems/BuildingRenderer.js";
 import { makeRoadNetwork } from "../world/roads.js";
 import { ChunkManager } from "../ChunkManager.js";
@@ -150,7 +152,14 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       && chunks.structures.animate(now);
   }
 
+  let pending=false;
   return {
+    diagnostics(camera){
+      return {...chunkStats(chunks),pending,tier:Number(map.dataset.lod??-1),
+        backend:app.renderer.name??app.renderer.constructor.name,
+        buildings:structureLayer.visible?chunks.structures.visibleCount():0,
+        villagers:structureLayer.visible?chunks.villagers.visibleCount(camera):0};
+    },
     roads,
     waterways,
     riverNames,
@@ -195,7 +204,8 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
         showRealm(currentRealm);
         displayedRealm = currentRealm;
       }
-      const result = chunks.draw(camera, detailOpacity, recipe);
+      const result = measure("Map: terrain chunks",()=>chunks.draw(camera, detailOpacity, recipe));
+      pending=result.pending;
       atlas.visible = detailOpacity < 1 || result.basePending;
       if (detailOpacity < 1) drawAtlasSeasons(recipe);
       realmSprite.alpha = 1 - detailOpacity;
@@ -206,7 +216,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       if (townOutlines.visible) drawTownOutlines(camera.zoom);
       const snow = recipe.find(({style}) => style === "winter")?.alpha ?? 0;
       map.dataset.fieldLod = String(chunks.fieldRenderer.lod);
-      map.dataset.buildingLod = String(chunks.structures.draw(camera, snow, placement));
+      map.dataset.buildingLod = String(measure("Map: buildings",()=>chunks.structures.draw(camera, snow, placement)));
       animateBuildings(camera, now);
       app.render();
       motion.refresh(camera, animate, result.tier);

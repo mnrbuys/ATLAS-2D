@@ -1,31 +1,36 @@
 # Atlas 2D performance baseline
 
-## Setup
+Serve the repository root with `python3 -m http.server 8765 --bind 127.0.0.1` and open [the diagnostics view](../index.html?perf=1). Ordinary play leaves the monitor and timers off. **Close** removes the panel. Reload without the flag to stop all instrumentation.
 
-1. Run Atlas from a local HTTP server or GitHub Pages in a Chromium browser. Open DevTools, disable CPU/network throttling, and keep the same browser, viewport and device pixel ratio for every run.
-2. Open the browser console and run `import('./src/performance-monitor.js')` (adjust the path if the page is hosted in a subdirectory). The panel is opt-in and does not change saves.
-3. Let the scene settle for 15 seconds. Record a snapshot after 30 seconds. Repeat three times per scenario, refreshing the page between runs.
-4. Keep the browser tab visible and do not move other windows over it. Record hardware, browser version, screen resolution, zoom, simulation speed, settlement size and weather.
+Use **Reset** after changing scenes. **Record 30 s** starts a clean sample and downloads JSON at the end. Keep the tab visible. Switching tabs or resetting cancels the recording. **Export JSON** and **Copy** collect the current window immediately. Reports include camera coordinates and counts, without save data or names.
 
-## Scenarios
+## Repeatable comparisons
 
-| Scenario | View | Action |
-| --- | --- | --- |
-| A | Empty map, far zoom | Camera stationary for 30 s |
-| B | Small settlement, medium zoom | Camera stationary for 30 s |
-| C | Small settlement, close zoom | Pan steadily for 30 s |
-| D | Large settlement, medium zoom | Camera stationary for 30 s |
-| E | Large settlement, close zoom | Pan steadily for 30 s |
+Use the same device, browser version, viewport, device scale, weather and game speed. Repeat three times. Compare median results and check the worst frames.
 
-Use the same saved settlements for before/after comparisons. A large settlement must be a real save, not synthetic data. Record FPS, average/p95/p99 RAF interval, long tasks, visible chunks and heap if available. Lower p95/p99 intervals are better. The browser RAF interval does **not** measure Atlas rendering CPU time.
+- With the server running and Playwright and its Chromium browser installed, run `ATLAS_RUNS=3 node tests/browser-benchmark.cjs`. The default is one pass. Each pass uses fresh browser contexts at 1440 × 900 and DPR 1. The harness waits for initial streaming, allows 15 seconds to settle, then records 30 seconds. It checks the overview, stationary Winchester at 2×, and automatic rightward pans at 4× over Winchester and Dorset. It verifies movement and writes JSON and screenshots to `benchmark-results/`. These are pre-founding camera tests. They do not exercise a growing settlement.
+- For simulation comparisons, load the same small and large saves separately. Let each settle for 15 seconds and record 30 seconds stationary at 2×, then another 30 seconds panning at 4×. Reload before each trial. Preserve the original saves. Check population, running state and speed in each export.
+- Run `node tests/terrain-benchmark.mjs` in three separate processes for the cold CPU baseline. It separates local raster decoding from the terrain constructor. Peak RSS covers the whole Node process. It excludes Pixi, the browser and GPU allocations.
+- Run `node --test tests/performance-stats.test.js` for deterministic checks. The browser workflow also supports manual dispatch.
 
-## Next instrumentation step
+## Reading the panel
 
-Integrate an opt-in `?perf=1` flag into `src/main.js` and time the actual game loop with `performance.now()` around `calendar.advance`/`population.advance`, `renderer.updateFields`, `renderer.draw`, and the overlays (`weatherEffects`, `renderer.animate`, `clouds`, `contours`, `navigation`, field/road tools). Track total frame CPU time separately from RAF cadence. The current monitor cannot attribute time to these systems until that integration is done.
+The graph shows the most recent 150 game animation-frame intervals, with guides at 16.7 and 33.3 ms. Red marks intervals of at least 50 ms. FPS describes callback cadence, not GPU throughput. Each series retains up to 7,200 observations. Long tasks are browser-wide events since reset when supported.
 
-## Acceptance criteria
+CPU timings are elapsed main-thread time per invocation. The map measurement includes the nested terrain and building measurements. Do not sum these with their parent. The villagers simulation measurement includes production and construction. Zoom, running state, weather, memory and scene counts are point-in-time values.
 
-- Monitor off by default; gameplay and save data unchanged.
-- No duplicate panels or running observers after Close.
-- No errors in Chrome/Firefox/Safari when `performance.memory` or long-task observers are unavailable.
-- Baseline measurements recorded on real saved settlements before making performance optimizations.
+Active and cached counts include seasonal layers. Estimated terrain memory counts a single RGBA copy of each chunk texture. It excludes atlas, sprite, GPU staging and mipmap costs. JS heap is browser-dependent. Buildings are renderer entries within the camera bounds and people are visible sprite anchors, including historic walkers. Overlap may obscure them.
+
+For scripted inspection use `atlasBenchmark.reset()` and `atlasBenchmark.read()` while the panel is open. The existing `atlasPerformanceTimings.getTimings()` and `resetTimings()` APIs remain available.
+
+## Initial cold-build measurements
+
+Three fresh Linux Node 24.24.0 processes using the terrain code at commit `60af05d` and the local Atlas elevation and habitat rasters, 6,400,000 samples each.
+
+| Run | Read and decode | Terrain construction | Peak process RSS |
+| --- | ---: | ---: | ---: |
+| 1 | 310 ms | 22.14 s | 784.8 MiB |
+| 2 | 189 ms | 22.02 s | 789.4 MiB |
+| 3 | 190 ms | 20.44 s | 782.7 MiB |
+
+Terrain construction dominated the two measured stages. Profile drainage, relief and biome generation individually before choosing which work to move off the main thread. These figures are specific to this environment and provide no browser FPS measurement.

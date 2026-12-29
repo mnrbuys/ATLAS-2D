@@ -1,8 +1,8 @@
 name: Atlas 2D browser smoke and benchmark
 on:
   push:
-    branches: [performance-baseline]
-    paths: [.github/workflows/browser-benchmark.yml, src/**, index.html]
+    branches: [performance-baseline, codex/2d-diagnostics]
+    paths: [.github/workflows/browser-benchmark.yml, src/**, index.html, tests/browser-benchmark.cjs]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,7 @@ jobs:
           node --check src/main.js
           node --check src/performance-timings.js
           node --check src/performance-monitor.js
+          node --test tests/performance-stats.test.js
       - name: Run browser benchmark
         run: |
           python3 -m http.server 8765 > /tmp/atlas-server.log 2>&1 &

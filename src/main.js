@@ -1,4 +1,4 @@
-import { beginFrame, endFrame, measure } from "./performance-timings.js";
+import { beginFrame, endFrame, measure, profiling, setSceneReader } from "./performance-timings.js";
 import { Camera } from "./camera/camera.js";
 import { TERRAIN_FADE_END, TERRAIN_FADE_START } from "./config.js";
 import { TerrainGen } from "./TerrainGen.js";
@@ -47,7 +47,9 @@ async function start() {
   const subregionData = loadSubregions();
   const [elevation, cover] = await Promise.all([loadElevation(), loadHabitat()]);
   await loading("Building terrain and waterways…");
+  const terrainStart=profiling?performance.now():0;
   const terrain = new TerrainGen(undefined, elevation, cover);
+  const terrainMs=profiling?performance.now()-terrainStart:0;
   const query = new URLSearchParams(window.location.search);
   const calendar = new Calendar({
     year: Number(query.get("year") ?? 1066),
@@ -309,14 +311,21 @@ async function start() {
   let wasAnimating = false;
   let previousSeason = "";
   let lastMonth = calendar.month;
+  if(profiling)setSceneReader(()=>({
+    terrainMs,x:camera.x,y:camera.y,zoom:camera.zoom,speed:calendar.speed,running:founding.running,
+    population:population.villages.reduce((n,v)=>n+v.residents.length,0),
+    weather:weather.sample(...unproject(camera.x,camera.y)).type,
+    viewport:[camera.width,camera.height],dpr:window.devicePixelRatio,
+    ...renderer.diagnostics(camera)
+  }));
   function frame(now) {
-    beginFrame();
+    beginFrame(now);
     const elapsed = Math.max(0, (now - lastFrame) / 1000);
     const dt = clamp(elapsed, .001, .25);
     lastFrame = now;
 
     // Time stands still on the start page and until the hamlet is founded.
-    if (founding.running && !document.hidden && !villagers.paused && !fieldTool.editing) calendar.advance(elapsed);
+    if (founding.running && !document.hidden && !villagers.paused && !fieldTool.editing) measure("Simulation: calendar",()=>calendar.advance(elapsed));
     if (founding.running && calendar.month !== lastMonth) saveGame("autosave", "Autosave · " + hamletName());
     lastMonth = calendar.month;
     weather.update(calendar.tick, calendar.month);
@@ -336,7 +345,7 @@ async function start() {
     const animate = camera.zoom >= 3 && !camera.reducedMotion && !document.hidden;
     const redraw = needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason
       || nextOpacity !== detailOpacity || animate !== wasAnimating;
-    const villagersChanged = renderer.villagers.update(population, camera, calendar.tick, moved || needsRender);
+    const villagersChanged = measure("Renderer: villagers",()=>renderer.villagers.update(population, camera, calendar.tick, moved || needsRender));
     if (redraw) {
       detailOpacity = nextOpacity;
       const { count, pending, tier } = measure("Renderer: map and buildings", () => renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now, subregionToggle.checked));
@@ -361,11 +370,13 @@ async function start() {
     measure("Overlay: clouds", () => clouds.draw(camera, now, moved));
     measure("Overlay: contours", () => contours.draw(camera, now, moved));
     measure("Overlay: navigation", () => navigation.draw(pointer));
-    fieldTool.draw(now, moved, renderer.fieldLod);
-    roadTool.draw(moved);
-    inspector.update(camera, renderer.fieldLod);
-    buildingInspector.update();
-    villagers.update();
+    measure("UI: tools and inspectors",()=>{
+      fieldTool.draw(now, moved, renderer.fieldLod);
+      roadTool.draw(moved);
+      inspector.update(camera, renderer.fieldLod);
+      buildingInspector.update();
+      villagers.update();
+    });
     wasAnimating = animate;
     previousSeason = seasonKey;
     endFrame();
