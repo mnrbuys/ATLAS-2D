@@ -225,3 +225,11 @@ body:has(#build-actions:not([hidden])) .legend{bottom:calc(var(--footer) + 124px
   #villager-dialog .resident-list button{font-size:10px}
   #village-roster{font-size:9px}
 }
+
+/* Historic places directory */
+#place-search{box-sizing:border-box;width:100%;margin:5px 0 8px;padding:7px 8px;color:var(--light);font:inherit;
+  background:#151b17;border:1px solid #aa905b88;border-radius:3px}
+#place-search::placeholder,#place-empty{color:var(--muted)}
+#title-actions[hidden],#places button[hidden]{display:none}
+#road-times button{display:block;width:100%;border:0;background:none;color:inherit;cursor:pointer;text-align:left;padding:4px}
+#road-times button:hover,#road-times button:focus-visible{background:#d7b77b1f;color:#f5deb1}

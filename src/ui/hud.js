@@ -3,14 +3,21 @@ import { clamp, fade, mix } from "../math.js";
 import { COUNTRYSIDE_ZOOM, DETAIL_THRESHOLD, MAP_HEIGHT, MAP_SCALE, MAP_WIDTH, MAX_ZOOM, MIN_ZOOM, TERRAIN_FADE_END } from "../config.js";
 import { project, unproject } from "../world/grid.js";
 import { ROAD_SURFACES } from "../world/roads.js";
-import { features, places } from "../world/geography.js";
+import { features, places as atlasPlaces } from "../world/geography.js";
 import { RIVER_LABEL_FULL_ZOOM, RIVER_LABEL_ZOOM, visibleRiverPoints } from "../world/river-names.js";
 import { drawIcon, icon } from "./decoration.js";
 
 const el = id => document.getElementById(id);
 
-export function createHud(camera, roads, riverNames, towns) {
+export function createHud(camera, roads, riverNames, towns, locations = atlasPlaces) {
   const centres = new Map(towns);
+  // Anchor banners and camera jumps at the same dry road junction.
+  const places = locations.map(place => {
+    const centre = centres.get(place.name);
+    if (!centre) return place;
+    const [x,y] = project(...centre);
+    return {...place,x,y};
+  });
   const labels = el("labels");
   const directory = el("places");
   const regionalTab = el("regional");
@@ -56,6 +63,7 @@ export function createHud(camera, roads, riverNames, towns) {
   }
 
   function setupLabels() {
+    const entries = [];
     for (const place of places) {
       const button = document.createElement("button");
       button.type = "button";
@@ -72,7 +80,7 @@ export function createHud(camera, roads, riverNames, towns) {
         choosePlace(place);
         placesToggle.setAttribute("aria-expanded", "false");
       });
-      directory.append(button);
+      entries.push({place,button});
       if (place.viewpoint) continue;
 
       const label = document.createElement(place.region ? "div" : "button");
@@ -102,6 +110,19 @@ export function createHud(camera, roads, riverNames, towns) {
       mapLabels.push({label, ...place, town: !place.region});
       labels.append(label);
     }
+    // Alphabetise the directory independently of map label priority.
+    entries.sort((a,b) => a.place.name.localeCompare(b.place.name, "en"));
+    directory.replaceChildren(...entries.map(entry => entry.button));
+    const search = el("place-search");
+    search.addEventListener("input", () => {
+      const query = search.value.trim().toLowerCase();
+      let count = 0;
+      for (const {place,button} of entries) {
+        button.hidden = !(place.name+" "+place.kind).toLowerCase().includes(query);
+        if (!button.hidden) count++;
+      }
+      el("place-empty").hidden = count !== 0;
+    });
     for (const feature of features) {
       const label = document.createElement("div");
       label.className = "map-label " + feature.style;
@@ -131,7 +152,14 @@ export function createHud(camera, roads, riverNames, towns) {
       name.textContent = destination.name + " · ~" + Math.round(hours) + " h on foot";
       const detail = document.createElement("small");
       detail.textContent = label;
-      row.append(name, detail);
+      const visit = document.createElement("button");
+      visit.type = "button";
+      visit.append(name, detail);
+      visit.addEventListener("click", () => {
+        choosePlace(destination);
+        placesToggle.setAttribute("aria-expanded", "false");
+      });
+      row.append(visit);
       return row;
     });
     el("road-times").replaceChildren(...rows);
@@ -139,9 +167,14 @@ export function createHud(camera, roads, riverNames, towns) {
 
   function selectPlace(place) {
     selected = place;
+    // Give the chosen town first refusal on space at overview zoom.
+    const index = mapLabels.findIndex(item => item.town && item.id === place.id);
+    if (index > 0) mapLabels.unshift(...mapLabels.splice(index,1));
     updateRoadTimes(place);
     document.querySelectorAll("[data-place]").forEach(button => {
-      button.setAttribute("aria-pressed", String(button.dataset.place === selected.id));
+      const pressed = String(button.dataset.place === selected.id);
+      if (button.getAttribute("aria-pressed") === pressed) return;
+      button.setAttribute("aria-pressed", pressed);
       button.querySelectorAll(".icon").forEach(drawIcon);
     });
   }
@@ -150,11 +183,7 @@ export function createHud(camera, roads, riverNames, towns) {
     selectPlace(place);
     if (place.viewpoint) camera.flyTo(place.x, place.y, place.zoom ? place.zoom * (camera.narrow ? .79 : 1) : camera.narrow ? .9 : 1.11);
     else if (place.region) camera.flyTo(place.x, place.y, .15 / MAP_SCALE);
-    else {
-      const centre = centres.get(place.name);
-      const [x,y] = centre ? project(...centre) : [place.x,place.y];
-      camera.flyTo(x, y, camera.settlementZoom);
-    }
+    else camera.flyTo(place.x, place.y, camera.settlementZoom);
   }
 
   function resetCamera() {
@@ -228,11 +257,12 @@ export function createHud(camera, roads, riverNames, towns) {
       const outside = x < margin || x > camera.width - margin || y < 73 || y > camera.height - 48;
       const opacity = item.town ? clamp((.96 - camera.zoom) / .30, 0, 1)
         : item.region ? clamp((.63 - camera.zoom) / .23, 0, 1) : paperOpacity;
+      const half = item.town ? Math.max(24, item.name.length * 4 + 6) * labelScale : 0;
       const collides = item.town && camera.zoom < .18
-        && markers.some(([mx, my]) => Math.abs(x - mx) < 62 && Math.abs(y - my) < 20);
+        && markers.some(([mx,my,width]) => Math.abs(x-mx) < half+width && Math.abs(y-my) < 48*labelScale);
       item.label.hidden = (mode !== "regional" && item.region) || opacity < .025 || outside || collides || (item.secondary && camera.zoom > .18);
       if (item.label.hidden) continue;
-      if (item.town) markers.push([x, y]);
+      if (item.town) markers.push([x, y, half]);
       occupied.push([x, item.town ? y - 20 : y, item.name.length * (item.town ? 3.6 : 5.5) + 12, item.town ? 15 : 19]);
       item.label.style.opacity = opacity;
       item.label.style.transform = `translate(${x}px,${y}px) translate(-50%,${item.town ? "-30px" : "-50%"}) scale(${labelScale}) rotate(${item.angle ?? 0}deg)`;

@@ -1,4 +1,4 @@
-import { deleteSave, listSaves } from "../systems/SaveGame.js";
+import { deleteSave, listSaves, LEGACY_WORLD, worldOf } from "../systems/SaveGame.js";
 
 const el = id => document.getElementById(id);
 
@@ -18,7 +18,8 @@ export function createTitleScreen() {
       name.textContent = entry.name;
       const detail = document.createElement("small");
       const when = new Date(entry.savedAt);
-      detail.textContent = (entry.summary ? entry.summary + " · " : "") + "Saved " + when.toLocaleString();
+      const layout = worldOf(entry.data ?? {}) === LEGACY_WORLD ? "Original map" : "Expanded map";
+      detail.textContent = layout + " · " + (entry.summary ? entry.summary + " · " : "") + "Saved " + when.toLocaleString();
       label.append(name, detail);
       const load = document.createElement("button");
       load.type = "button";
@@ -64,6 +65,23 @@ export function createTitleScreen() {
       newGame.disabled = false;
       renderSaves();
       newGame.focus();
+    },
+    chooseWorld() {
+      this.ready();
+      return new Promise(resolve => {
+        const choose = entry => {
+          handlers = {};
+          actions.hidden = saves.hidden = true;
+          resolve(entry);
+        };
+        handlers = {onNew: () => choose(null), onLoad: choose};
+      });
+    },
+    returnToMenu() {
+      actions.hidden = false;
+      newGame.textContent = "Return to menu";
+      loadGame.hidden = true;
+      handlers = {onNew: () => location.reload()};
     },
     onChoice(choice) { handlers = choice; },
     hide() { screen.hidden = true; },

@@ -32,7 +32,8 @@ import { loadElevation } from "./world/elevation.js";
 import { project, unproject } from "./world/grid.js";
 import { createTitleScreen } from "./ui/TitleScreen.js";
 import { createFounding } from "./ui/Founding.js";
-import { applyGame, captureBaseline, serializeGame, writeSave } from "./systems/SaveGame.js";
+import { legacyPlaces, places } from "./world/geography.js";
+import { applyGame, captureBaseline, serializeGame, writeSave, listSaves, worldOf, LEGACY_WORLD, CURRENT_WORLD } from "./systems/SaveGame.js";
 
 const notice = document.getElementById("notice");
 let title = null;
@@ -63,13 +64,20 @@ async function start() {
   const buildings = new BuildingManager(terrain, fields, calendar.tick);
   fields.setBuildingOverlap(rect => buildings.overlaps(rect));
   const roadManager = new RoadManager();
+  // If older worlds exist, ask which game to open before constructing roads
+  // and towns. Otherwise keep preloading the current atlas behind the menu.
+  const chooseFirst = listSaves().some(entry => entry.data && worldOf(entry.data) === LEGACY_WORLD);
+  const choice = chooseFirst ? await title.chooseWorld() : null;
+  const world = choice ? worldOf(choice.data) : CURRENT_WORLD;
+  const legacy = world === LEGACY_WORLD;
+  const locations = legacy ? legacyPlaces : places;
   await loading("Preparing the atlas view…");
-  const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager);
-  const towns = foundTowns(buildings,roadManager,renderer.roads);
+  const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager, legacy);
+  const towns = foundTowns(buildings,roadManager,renderer.roads,locations);
   const population = new Villagers(buildings, towns);
   // Everything above is rebuilt identically on every start; saves only
   // record the player's changes on top of it.
-  const baseline = captureBaseline({buildings, fields, roadManager});
+  const baseline = captureBaseline({buildings, fields, roadManager},world);
   const contourToggle = document.getElementById("contours-toggle");
   contourToggle.checked = false;
   const contours = makeContours(map, terrain, contourToggle, document.getElementById("contour-spacing"));
@@ -86,7 +94,7 @@ async function start() {
   const subregionStatus = document.getElementById("subregions-status");
   subregionStatus.textContent = " (loading…)";
   subregionToggle.addEventListener("change", () => { needsRender = true; });
-  const hud = createHud(camera, renderer.roads, renderer.riverNames, towns.map(t => [t.name, [t.u,t.v]]));
+  const hud = createHud(camera, renderer.roads, renderer.riverNames, towns.map(t => [t.name, [t.u,t.v]]), locations);
   const canVisitSubregions = () => !subregionToggle.disabled && subregionToggle.checked
     && camera.zoom < TERRAIN_FADE_END
     && !map.classList.contains("demolishing-road");
@@ -243,6 +251,7 @@ async function start() {
       if (problems.length) console.warn("Load issues:", problems);
     } catch (error) {
       console.error(error);
+      if (chooseFirst) title.returnToMenu();
       title.status("That save could not be loaded: " + error.message);
       return;
     }
@@ -427,8 +436,13 @@ async function start() {
   document.addEventListener("visibilitychange", () => { lastFrame = performance.now(); needsRender = true; });
   frame(lastFrame);
   notice.hidden = true;
-  title.ready();
-  title.onChoice({onNew: beginNewGame, onLoad: loadGame});
+  if (chooseFirst) {
+    if (choice) loadGame(choice);
+    else beginNewGame();
+  } else {
+    title.ready();
+    title.onChoice({onNew: beginNewGame, onLoad: loadGame});
+  }
 
   // Paint a playable map before doing optional historical boundary work.
   requestAnimationFrame(() => setTimeout(async () => {

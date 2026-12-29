@@ -50,7 +50,14 @@ function splitSections(road, prepared) {
       const {q,nx,ny}=members[j], next=members[j+1];
       if (!next || Math.abs(nx-next.nx)+Math.abs(ny-next.ny)>1e-7) points.push(q);
     }
-    const section={road,points,segments:members,bridges:bridges.filter(bridge=>bridge.first>=start && bridge.first<end)};
+    // Most regional sections are far from a proposed town lane. Keep one
+    // bounding box per section to avoid testing every distant line segment.
+    let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+    for (const [x,y] of points) {
+      minX=Math.min(minX,x); maxX=Math.max(maxX,x);
+      minY=Math.min(minY,y); maxY=Math.max(maxY,y);
+    }
+    const section={road,points,minX,maxX,minY,maxY,segments:members,bridges:bridges.filter(bridge=>bridge.first>=start && bridge.first<end)};
     for (const segment of members) segment.section=section;
     return [section];
   });
@@ -83,7 +90,10 @@ export class RoadManager extends EventTarget {
     const output=[points[0]], pivots=[];
     for (let i=1;i<points.length;i++) {
       const a=points[i-1],b=points[i], hits=[];
+      const left=Math.min(a[0],b[0]), right=Math.max(a[0],b[0]);
+      const top=Math.min(a[1],b[1]), bottom=Math.max(a[1],b[1]);
       for (const section of this.sections) {
+        if (section.maxX < left || section.minX > right || section.maxY < top || section.minY > bottom) continue;
         for (let j=1;j<section.points.length;j++) {
           const hit=cross(a,b,section.points[j-1],section.points[j]);
           if (hit) hits.push(hit);

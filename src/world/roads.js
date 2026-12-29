@@ -1,5 +1,7 @@
 import {TERRAIN_WIDTH as W, TERRAIN_HEIGHT as H, TERRAIN_SCALE, TERRAIN_TILE_SPAN, MAP_SCALE, Biome} from "../config.js";
-import {places} from "./geography.js";
+import {tileToGeo} from "./britain.js";
+import {townLinks} from "./historical-towns.js";
+import {places, legacyPlaces} from "./geography.js";
 import {PLACEMENT_CELL_SIZE, project, snapPlacementCenter, unproject, unprojectTerrain} from "./grid.js";
 
 export const Road = Object.freeze({ STONE: 1, GRAVEL: 2, MUD: 3 });
@@ -54,9 +56,11 @@ export function roadTravelHours(points, surface) {
   }
   return tiles * KM_PER_TILE / ROAD_SURFACES[surface].speed;
 }
-function route(terrain, from, to, cost, previous, bridgeCost) {
+function route(terrain, from, to, cost, previous, bridgeCost, legacy, touched) {
   const goalU = to % W, goalV = Math.floor(to / W);
-  cost.fill(Infinity);
+  // Reset just the cells visited by the previous search, not the full atlas.
+  for (const i of touched) cost[i] = Infinity;
+  touched.length = 0;
   previous[from] = -1;
   const heap = [];
   function push(id, score) {
@@ -82,7 +86,14 @@ function route(terrain, from, to, cost, previous, bridgeCost) {
     heap[i] = last;
     return first;
   }
-  const heuristic = (u, v) => Math.hypot(u - goalU, v - goalV);
+  // Weighted octile distance directs the search towards the next town while
+  // allowing detours for gradients, marshes and bridge costs. Legacy worlds
+  // must reproduce their exact section order for saved road demolitions.
+  const heuristic = legacy ? (u,v) => Math.hypot(u - goalU, v - goalV) : (u,v) => {
+    const dx = Math.abs(u-goalU), dy = Math.abs(v-goalV);
+    return 1.45 * (Math.max(dx,dy) + (Math.SQRT2-1)*Math.min(dx,dy));
+  };
+  touched.push(from);
   cost[from] = 0;
   push(from, 0);
   while (heap.length) {
@@ -97,19 +108,26 @@ function route(terrain, from, to, cost, previous, bridgeCost) {
     }
     const u = i % W, v = Math.floor(i / W);
     if (score > cost[i] + heuristic(u, v) + .001) continue;
+    // Settle each node once in weighted searches. A closed node's negative
+    // cost rejects stale queue entries and prevents repeated hill detours.
+    const here = cost[i];
+    if (!legacy) cost[i] = -1;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if ((!dx && !dy) || u + dx < 0 || u + dx >= W || v + dy < 0 || v + dy >= H) continue;
       const j = i + dx + dy * W;
-      if (!terrain.land[j] || terrain.lake?.[j] || terrain.pond?.[j] || (dx && dy
+      if (cost[j] < 0 || !terrain.land[j] || terrain.lake?.[j] || terrain.pond?.[j] || (dx && dy
         && (!terrain.land[i + dx] || !terrain.land[i + dy * W] || terrain.lake?.[i + dx] || terrain.lake?.[i + dy * W]))) continue;
+      if (!legacy && (terrain.estuary[j] || (dx && dy && (terrain.estuary[i+dx] || terrain.estuary[i+dy*W]
+        || terrain.pond?.[i+dx] || terrain.pond?.[i+dy*W])))) continue;
       const slope = Math.abs(terrain.elevation[i] - terrain.elevation[j]) * TERRAIN_SCALE;
       const biome = terrain.biome[j];
       const marsh = biome === Biome.MARSH || biome === Biome.FEN || biome === Biome.SALT_MARSH;
       const step = Math.hypot(dx, dy) * (1 + .035 * slope + .003 * slope ** 2
         + (marsh ? 2.3 : 0) + (terrain.channel[j] === 2 ? 7 + Math.log2(terrain.flow[j] / 112) * 2 : terrain.channel[j] ? 2.3 : 0)
         + (terrain.estuary[j] ? 8 : 0));
-      const next = cost[i] + step + bridgeCost(i, j, u, v, dx, dy);
+      const next = here + step + bridgeCost(i, j, u, v, dx, dy);
       if (next >= cost[j] - .0001) continue;
+      if (cost[j] === Infinity) touched.push(j);
       cost[j] = next;
       previous[j] = i;
       push(j, next + heuristic(u + dx, v + dy));
@@ -117,28 +135,34 @@ function route(terrain, from, to, cost, previous, bridgeCost) {
   }
   return null;
 }
-export function makeRoadNetwork(terrain, waterways) {
-  const towns = places.filter(place => !place.region && !place.viewpoint);
-  const cells = towns.map(({x,y}) => {
+export function makeRoadNetwork(terrain, waterways, legacy = false) {
+  const towns = (legacy ? legacyPlaces : places).filter(place => !place.region && !place.viewpoint);
+  const cells = towns.map(({id,x,y}) => {
     const [u,v] = unprojectTerrain(x,y);
     let nearest = -1, best = Infinity;
     for(let dy=-4;dy<=4;dy++) for(let dx=-4;dx<=4;dx++) {
       const a=Math.floor(u)+dx,b=Math.floor(v)+dy,j=terrain.sampleIndex(a,b);
       const distance=Math.hypot(a+.5-u,b+.5-v)+(terrain.channel[j] ? 8 : 0);
+      if (!legacy && (terrain.estuary[j] || terrain.channel[j] ||
+        (waterways?.waterDistance?.(...roadPoint(a,b)) ?? Infinity) < 8)) continue;
+      // The rock lies in a mixed shore pixel on the Clyde. Use its north
+      // bank approach, never the detached spit opposite the fortress.
+      if (!legacy && id === "dumbarton" && tileToGeo((a+.5)*TERRAIN_TILE_SPAN,(b+.5)*TERRAIN_TILE_SPAN)[1] < 55.937) continue;
       if(terrain.land[j] && !terrain.lake?.[j] && !terrain.pond?.[j] && distance<best) {nearest=j;best=distance;}
     }
     return nearest;
   });
-  const cost = new Float32Array(W * H);
+  const touched = [], cost = new Float32Array(W * H).fill(Infinity);
   const previous = new Int32Array(W * H);
   const bridgeCost = bridgeCosts(terrain, waterways);
-  const edges = towns.flatMap((a,i)=>towns.slice(i+1).map((b,k)=>[i,i+k+1,Math.hypot(a.x-b.x,(a.y-b.y)*1.45)]))
-    .sort((a,b)=>a[2]-b[2]);
+  const indices = new Map(towns.map((town,i) => [town.id,i]));
+  const edges = legacy ? towns.flatMap((a,i)=>towns.slice(i+1).map((b,k)=>[i,i+k+1,Math.hypot(a.x-b.x,(a.y-b.y)*1.45)]))
+    .sort((a,b)=>a[2]-b[2]) : townLinks.map(([a,b]) => [indices.get(a),indices.get(b)]);
   const components=towns.map((_,i)=>i), roads=[];
   for(const [a,b,distance] of edges) {
     const join=components[a]!==components[b];
-    if ((!join && distance>5100 * MAP_SCALE) || cells[a]<0 || cells[b]<0) continue;
-    const points=route(terrain,cells[a],cells[b],cost,previous,bridgeCost);
+    if ((legacy && !join && distance>5100 * MAP_SCALE) || cells[a]<0 || cells[b]<0) continue;
+    const points=route(terrain,cells[a],cells[b],cost,previous,bridgeCost,legacy,touched);
     if (!points) continue;
     const cornerCut = PLACEMENT_CELL_SIZE * 2;
     const smooth=[points[0]];

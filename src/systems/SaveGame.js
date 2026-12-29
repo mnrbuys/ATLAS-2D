@@ -9,6 +9,11 @@ import { fieldPoly, shapeFromPoly } from "./field-shape.js";
 // save records which of those were demolished, then the player's own roads,
 // buildings, fields and villagers.
 export const SAVE_VERSION = 1;
+// NPC removals are indices into the original generated world. A save without
+// a generation predates the larger map and must always use the old layout.
+export const LEGACY_WORLD = 1;
+export const CURRENT_WORLD = 2;
+export const worldOf = data => data.world ?? LEGACY_WORLD;
 const products = goods(BUILDINGS);
 const STORE = "marches-atlas.saves";
 
@@ -20,8 +25,9 @@ const clone = value => JSON.parse(JSON.stringify(value ?? null));
 const pastureKind = type => type === "horse-pasture" ? "pasture" : type;
 
 // Everything that exists before the player acts. Captured once at start-up.
-export function captureBaseline({buildings, fields, roadManager}) {
+export function captureBaseline({buildings, fields, roadManager}, world = CURRENT_WORLD) {
   return {
+    world,
     buildings: [...buildings.buildings],
     fields: [...fields.fields],
     sections: [...roadManager.sections],
@@ -74,7 +80,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
   const index = new Map(own.map((b, i) => [b, i]));
   const ref = b => b && index.has(b) ? index.get(b) : null;
   return {
-    version: SAVE_VERSION,
+    version: SAVE_VERSION, world: baseline.world ?? CURRENT_WORLD,
     starterHerds: [...(fields.starterHerds ?? [])],
     calendar: {tick: calendar.tick, speed: calendar.speed},
     camera: {x: camera.x, y: camera.y, zoom: camera.zoom},
@@ -147,6 +153,7 @@ function restoreVillage(data, sites) {
 // list of anything that could not be restored exactly.
 export function applyGame(save, {calendar, buildings, fields, roadManager, population, baseline}) {
   if (save?.version !== SAVE_VERSION) throw new Error("This save was made by a different version of the game.");
+  if (baseline.world != null && worldOf(save) !== baseline.world) throw new Error("This save needs a different regional map.");
   const problems = [];
   calendar.restore(save.calendar.tick, save.calendar.speed);
   buildings.tick = fields.tick = calendar.tick;

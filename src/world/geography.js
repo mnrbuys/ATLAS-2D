@@ -1,3 +1,4 @@
+import { historicalTowns } from "./historical-towns.js";
 import { MAP_SCALE } from "../config.js";
 import { geoToTile } from "./britain.js";
 import { project } from "./grid.js";
@@ -7,7 +8,8 @@ function location({ lon, lat, tile, ...details }) {
   return { ...details, x, y };
 }
 
-export const places = [
+// Original anchors and order for worlds saved before the regional expansion.
+export const legacyPlaces = [
   {id: "winchester", name: "Winchester", kind: "Wessex", icon: "castle", lon: -1.31, lat: 51.062},
   {id: "london", name: "London", kind: "Thames", icon: "castle", lon: -.126, lat: 51.53},
   {id: "thames-mouth", name: "Lower Thames", kind: "Tidal estuary", icon: "map", viewpoint: true, lon: .368, lat: 51.462, zoom: .56},
@@ -34,6 +36,11 @@ export const places = [
   {id: "welsh-march", name: "Welsh March", kind: "1066 frontier", icon: "map", viewpoint: true, zoom: .065, lon: -3.06, lat: 52.60},
   {id: "wessex", name: "Wessex", kind: "Southern lowlands", icon: "map", region: true, lon: -3.15, lat: 50.94},
 ].map(location);
+
+export const places = [
+  ...historicalTowns.map(location),
+  ...legacyPlaces.filter(p => p.region || p.viewpoint),
+];
 
 export const features = [
   { name: "North Atlantic", lon: -9.9, lat: 56.6, style: "feature water" },

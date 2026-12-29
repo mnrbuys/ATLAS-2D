@@ -12,7 +12,7 @@ import { surveyRivers } from "../world/river-navigation.js";
 import { makeRapids } from "./rapids.js";
 import { riverNameAnchors } from "../world/river-names.js";
 import { OPEN_WATER } from "../world/water-material.js";
-import { places } from "../world/geography.js";
+import { places, legacyPlaces } from "../world/geography.js";
 import { REALMS, buildRealmMap, makeRealmOverlay, realmBorders, realmIndexAt, realmAtPosition } from "../world/realms.js";
 import { fieldCorners } from "../systems/FieldManager.js";
 import { makeAmbientMotion } from "./ambient-motion.js";
@@ -23,7 +23,7 @@ import { makeWaterways } from "./waterways.js";
 import { makeAtlasCanvas } from "./atlas.js";
 import { applyPaletteGrade } from "./palette-grade.js";
 
-export async function createMapRenderer(map, terrain, fieldManager, buildingManager, roadManager) {
+export async function createMapRenderer(map, terrain, fieldManager, buildingManager, roadManager, legacy = false) {
   const pixi = await import("../../vendor/pixi.min.mjs");
   let app = new pixi.Application();
   const memory = new TextureBudget();
@@ -64,7 +64,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   const riverNames = riverNameAnchors(terrain, waterways, shoreline);
   const survey = surveyRivers(terrain, waterways, riverNames);
   const rapids = makeRapids(survey.rapids, waterways);
-  const roads = makeRoadNetwork(terrain, waterways);
+  const roads = makeRoadNetwork(terrain, waterways, legacy);
   const atlas = new pixi.Container();
   const atlasSprite = new pixi.Sprite(pixi.Texture.from(makeAtlasCanvas(terrain, shoreline, rapids), true));
   atlasSprite.width = MAP_WIDTH * ATLAS_TILE_SIZE;
@@ -86,7 +86,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
   buildRealmMap(terrain, waterways, shoreline);
   let subregions;
   let currentSubregion = null;
-  const home = places.find(place => place.id === "winchester");
+  const home = (legacy ? legacyPlaces : places).find(place => place.id === "winchester");
   let currentRealm = Math.max(0, realmIndexAt(...unproject(home.x, home.y)));
   const overlays = new TextureCache(memory, 4);
   let displayedRealm = -1;
