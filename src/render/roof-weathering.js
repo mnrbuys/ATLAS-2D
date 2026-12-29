@@ -3,6 +3,8 @@ import { hash } from '../math.js';
 import { unproject } from '../world/grid.js';
 import { walls } from './brewing-art.js';
 import { snowRoof } from './settlement.js';
+import { architectureStyle, materialHex } from './architecture.js';
+import { thatchGrain } from './farm-materials.js';
 
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 const clamp=x=>Math.max(0,Math.min(1,x));
@@ -34,7 +36,8 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0,roofSeed=
   const thatch=material==='grey'||material==='honey'||material==='dark';
   const shingled=material==='shingles';
   if(shingled&&!frozen)return paintShingles(c,face,{finish,lit,lod,seed,roofSeed});
-  const base=frozen?(lit?'#dce4e4':'#b8c5c6'):shade(pal[0],light);
+  const profile=architectureStyle(), roofTone=color=>shade(materialHex(color,profile.roof),light);
+  const base=frozen?(lit?'#dce4e4':'#b8c5c6'):roofTone(pal[0]);
   c.save();c.globalAlpha=1;c.globalCompositeOperation='source-over';
   fill(c,face,base);
   path(c,face);c.clip();
@@ -43,7 +46,7 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0,roofSeed=
     // The face clip keeps the flecks off adjacent walls and roof slopes.
     if(lod===0&&shingled&&(d[0]!==f[0]||d[1]!==f[1]))snowRoof(c,a,b,f,d,!lit,seed);
   }else{
-    const pick=i=>shade(pal[Math.floor(hash(seed,i,608)*pal.length)],light);
+    const pick=i=>roofTone(pal[Math.floor(hash(seed,i,608)*pal.length)]);
     if(thatch||material==='boards'){
       const n=thatch?({grey:19,honey:14,dark:11}[material]):12;
       const count=lod===0?n:lod===1?Math.ceil(n*.7):5;
@@ -61,6 +64,7 @@ export function weatheredRoof(c,face,{material,lit,frozen,lod=0,seed=0,roofSeed=
         line(c,at(i/count,t),at((i+1)/count,t+.025),'#4d3e2b50',.23);
       }
     }
+    if(thatch)thatchGrain(c,a,b,d,f,seed+17,lod);
     // Broad, muted patches remain legible after sprite downsampling.
     for(let i=0;i<(lod===0?8:4);i++){
       const s=hash(seed,i,614),t=hash(seed,i,615),w=.08+hash(seed,i,616)*.14;
@@ -114,3 +118,4 @@ export function weatheredGabled(c,L,options){
   walls(c,{...options,...geometry,turn:L.turn});
   paintGableRoof(c,geometry,options);
 }
+

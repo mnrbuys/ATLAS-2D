@@ -2,6 +2,7 @@ import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
 import { buildingBounds, makeBuildingSurface, structureSurface } from './building-art.js';
 import { withBuildingTextureScale } from './building-texture-density.js';
 import { addShadowBeneath } from './building-shadow.js';
+import { withArchitecture } from './architecture.js';
 import { TRADE_TYPES } from './trade-art.js';
 import { makeCarpentersWorkshopSurface } from './carpenters-workshop-art.js';
 
@@ -77,7 +78,7 @@ export function paintPlacedBuilding(paint,building,frozen,lod,variant,previewing
   const model=scale===1?building:{...building,u1:building.u1/scale,v1:building.v1/scale};
   const surface=withBuildingTextureScale(scale,()=>{
     try {
-      return painter(model,frozen,lod,variant,previewing);
+      return withArchitecture(building.architectureStyle,()=>painter(model,frozen,lod,variant,previewing));
     } catch(error) {
       if(!isChurch(building.type))throw error;
       const message=String(error);
@@ -94,3 +95,4 @@ export function paintPlacedBuilding(paint,building,frozen,lod,variant,previewing
   }
   return frozen&&!carpenter?snowShadow(result,building):result;
 }
+

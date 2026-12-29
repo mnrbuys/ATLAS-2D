@@ -5,6 +5,7 @@ import { project } from "../world/grid.js";
 import { path, polygon } from "./chunk-surface.js";
 import { paintShingles } from "./shingles.js";
 import { thatchRoof, snowRoof, timberWall } from "./settlement.js";
+import { architectureStyle, materialHex } from "./architecture.js";
 import { buildingTextureResolution } from "./building-texture-density.js";
 
 const BUILDING_ART_SCALE = .5;
@@ -190,8 +191,10 @@ function drawPlaced(context,building,frozen,seed,lod,effects) {
 
   const fieldstone=style==="forge";
   const timber=!fieldstone&&(style==="longhouse"||!["barn","yard","quarry"].includes(kind));
-  const wallBase=fieldstone?"#9c9484":style==="bakery"?"#dfd7bf":timber?"#b7a587":"#8a7150";
-  const [roofBase,thatch]=style==="longhouse"||style==="hip-barn"?roofs.barn:roofs[kind];
+  const profile=architectureStyle();
+  const wallBase=fieldstone?materialHex("#9c9484",profile.stone):style==="bakery"?"#dfd7bf":timber?profile.plaster:materialHex("#8a7150",profile.roof);
+  const [baseRoof,thatch]=style==="longhouse"||style==="hip-barn"?roofs.barn:roofs[kind];
+  const roofBase=materialHex(baseRoof,profile.roof);
   const drawAnnex=()=>{
     if(style==="forge") {
       const shed=[at(localFloor[3],localFloor[2],.38),at(localFloor[2],localFloor[1],.43),localBounds[2],at(localBounds[2],localBounds[3],.62)];
@@ -214,7 +217,7 @@ function drawPlaced(context,building,frozen,seed,lod,effects) {
     const heightBase=style==="mill"?5:2.4,light=face?.75:1.15;
     const footingA=lift(floor[a],heightBase),footingB=lift(floor[b],heightBase);
     const front=edgeNumber(a,b)===frontEdge(turn);
-    polygon(context,[footingA,footingB,floor[b],floor[a]],shade("#8d8775",light));
+    polygon(context,[footingA,footingB,floor[b],floor[a]],shade(materialHex("#8d8775",profile.stone),light));
     polygon(context,[eaves[a],eaves[b],footingB,footingA],shade(wallBase,light),"#594633");
     if(detailed) {
       for(let t=.06;t<1;t+=.13)line(context,[at(floor[a],floor[b],t),at(footingA,footingB,t)],"#514e468f",.6);
@@ -320,3 +323,4 @@ export function makeBuildingSurface(building,frozen,lod=0,seed=613) {
   for(const key of ["smoke","forge","wheel"])if(effects[key])effects[key]=effects[key].map(value=>value*BUILDING_ART_SCALE);
   return {...surface,effects};
 }
+

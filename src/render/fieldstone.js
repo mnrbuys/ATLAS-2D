@@ -1,5 +1,6 @@
 import { hash } from "../math.js";
 import { polygon } from "./chunk-surface.js";
+import { architectureStyle, rgbText, tintRGB } from "./architecture.js";
 
 const STONES = [
   [157, 151, 132], [172, 161, 138], [139, 139, 123],
@@ -28,8 +29,8 @@ function clipStone(corners, [x, y], [otherX, otherY]) {
   return points;
 }
 
-function stoneCenters(width, height, rise, seed) {
-  const count = Math.min(104, Math.max(8, Math.round(width * (height + rise / 2) / 1.12)));
+function stoneCenters(width, height, rise, seed, lod) {
+  const count = Math.min(104, Math.max(8, Math.round(width * (height + rise / 2) / (lod===0?1.12:1.9))));
   const sites = [];
   // Scatter varying sizes across the face, including the gable, without laying courses.
   for (let i = 0; i < count * 10 && sites.length < count; i++) {
@@ -44,14 +45,19 @@ function stoneCenters(width, height, rise, seed) {
 }
 
 export function paintFieldstone(context, point, height, rise, seed, light, lod) {
-  if (lod >= 2) return;
+  const style=architectureStyle();
   const a = point(0, 0), b = point(1, 0);
   const width = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (!width) return;
   const outline = [[0, 0], [width, 0], [width, height],
     ...(rise ? [[width / 2, height + rise]] : []), [0, height]];
-  const sites = stoneCenters(width, height, rise, seed);
   const project = ([x, y]) => point(x / width, y);
+  // Paint the mortar as well as the stones. This maintains the material tone
+  // at the distant LOD and means joints actually read as recessed.
+  polygon(context,outline.map(project),rgbText(tintRGB([124,116,101],style.stone,light)));
+  if(lod>=2)return;
+  const sites = stoneCenters(width, height, rise, seed,lod);
+  const pigments=STONES.map(stone=>tintRGB(stone,style.stone));
 
   for (const [index, site] of sites.entries()) {
     let corners = outline;
@@ -76,10 +82,19 @@ export function paintFieldstone(context, point, height, rise, seed, light, lod) 
         (start[1] + (end[1] - start[1]) * t) * (1 - bite) + center[1] * bite,
       ]];
     });
-    const pigment = STONES[Math.floor(hash(seed, index, 324) * STONES.length)];
-    const tone = light * (.94 + hash(seed, index, 325) * .13);
+    const pigment = pigments[Math.floor(hash(seed, index, 324) * pigments.length)];
+    const dampWeight=Math.max(0,1-site[1]/(height*.46+.25))*style.damp*(.3+style.condition*.24);
+    const tone = light * (.94 + hash(seed, index, 325) * .13 - dampWeight*.17);
     polygon(context, rim, color(pigment, tone));
     if (lod !== 0) continue;
+    // Low-wall staining follows the face, rather than tinting its shadow
+    // or the adjacent ground. A few damp stones carry irregular lichen.
+    if(style.condition>0 && hash(seed,index,331)<dampWeight*.48 && rim.length>2) {
+      const edgePoint=rim[Math.floor(hash(seed,index,332)*rim.length)];
+      const middle=[(center[0]+edgePoint[0])*.5,(center[1]+edgePoint[1])*.5];
+      polygon(context,[center,middle,rim[(Math.floor(hash(seed,index,332)*rim.length)+1)%rim.length]],
+        style.condition===2?"#69764d56":"#78805945");
+    }
 
     // A few asymmetric facets catch the light or throw it into a chipped edge.
     for (let i = 0; i < rim.length; i++) {
@@ -95,3 +110,4 @@ export function paintFieldstone(context, point, height, rise, seed, light, lod) 
     }
   }
 }
+
