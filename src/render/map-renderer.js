@@ -170,10 +170,10 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       && chunks.structures.animate(now);
   }
 
-  let pending=false;
+  let pending=false, renders=0;
   return {
     diagnostics(camera){
-      return {...chunkStats(chunks),...memory.stats(),pending,tier:Number(map.dataset.lod??-1),
+      return {...chunkStats(chunks),...memory.stats(),renders,pending,tier:Number(map.dataset.lod??-1),
         backend:app.renderer.name??app.renderer.constructor.name,
         buildings:structureLayer.visible?chunks.structures.visibleCount():0,
         villagers:structureLayer.visible?chunks.villagers.visibleCount(camera):0};
@@ -206,11 +206,17 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       motion.resize(width, height);
     },
     villagers: chunks.villagers,
-    animate(camera, now, active, villagersChanged, weather) {
-      motion.draw(camera, now, active, weather);
-      if (animateBuildings(camera, now) || villagersChanged) app.render();
+    get terrainDirty() { return chunks.fieldTerrainDirty; },
+    // All layers share one Pixi submission, including animated effects.
+    present(camera, now, active, changed, weather, paused) {
+      const effects = !paused && animateBuildings(camera, now);
+      if (changed || effects) {
+        measure("Renderer: Pixi render", () => app.render());
+        renders++;
+      }
+      motion.draw(camera, now, active, weather, paused);
     },
-    draw(camera, detailOpacity, animate, recipe, placement, now, showSubregions) {
+    draw(camera, detailOpacity, animate, recipe, placement, showSubregions) {
       const [a, b, c, d] = camera.projection;
       const [x, y] = camera.screenAt(0, 0);
       matrix.set(a * camera.zoom, b * camera.zoom, c * camera.zoom, d * camera.zoom, x, y);
@@ -233,11 +239,11 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       townOutlines.visible = detailOpacity < .99;
       if (townOutlines.visible) drawTownOutlines(camera.zoom);
       const snow = recipe.find(({style}) => style === "winter")?.alpha ?? 0;
-      map.dataset.fieldLod = String(chunks.fieldRenderer.lod);
-      map.dataset.buildingLod = String(measure("Map: buildings",()=>chunks.structures.draw(camera, snow, placement)));
-      animateBuildings(camera, now);
+      const fieldLod = String(chunks.fieldRenderer.lod);
+      if (map.dataset.fieldLod !== fieldLod) map.dataset.fieldLod = fieldLod;
+      const buildingLod = String(measure("Map: buildings",()=>chunks.structures.draw(camera, snow, placement)));
+      if (map.dataset.buildingLod !== buildingLod) map.dataset.buildingLod = buildingLod;
       memory.trim();
-      app.render();
       motion.refresh(camera, animate, result.tier);
       return result;
     },

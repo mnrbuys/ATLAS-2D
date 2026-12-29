@@ -63,7 +63,7 @@ export class Calendar {
     this.setSpeed(speed);
   }
 
-  advance(seconds) {
-    if (Number.isFinite(seconds) && seconds > 0) this.#tick += seconds * this.#speed / SECONDS_PER_DAY_AT_NORMAL_SPEED;
+  advance(seconds, speed = this.#speed) {
+    if (Number.isFinite(seconds) && seconds > 0) this.#tick += seconds * speed / SECONDS_PER_DAY_AT_NORMAL_SPEED;
   }
 }

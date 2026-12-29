@@ -70,14 +70,14 @@ export function makeAmbientMotion(map, chunks) {
       grass = chunks.motionGrass().filter(({x, y, size}) => inBounds(x, y, bounds, 8)
         && !chunks.bridgeAt(x, y) && !chunks.grassCleared(x, y, size * .5)).slice(0, 750);
     },
-    draw(camera, now, active, weather) {
+    draw(camera, now, active, weather, paused) {
       const show = !document.hidden && (active || foam.length > 0);
       if (canvas.hidden === show) canvas.hidden = !show;
       if (!show || now - lastFrame < INTERVAL) return;
-      if (still && camera.reducedMotion && lastFrame !== -Infinity) return;
-      still = camera.reducedMotion;
+      if (still && (paused || camera.reducedMotion) && lastFrame !== -Infinity) return;
+      still = paused || camera.reducedMotion;
       lastFrame = now;
-      const seconds = now / 1000;
+      const seconds = still ? 0 : now / 1000;
       const [a, b, c, d] = camera.projection;
       const [x, y] = camera.screenAt(0, 0), z = camera.zoom * ratio;
       context.resetTransform();context.clearRect(0, 0, canvas.width, canvas.height);

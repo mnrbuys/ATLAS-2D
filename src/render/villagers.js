@@ -1,3 +1,4 @@
+import {inWalkerBounds} from "../frame-schedule.js";
 import {TextureBudget, TextureCache} from "./texture-budget.js";
 import { DETAIL_THRESHOLD } from "../config.js";
 import { hash, mix } from "../math.js";
@@ -45,6 +46,8 @@ function positionOnPath(path,distance){
   return a.map((x,j)=>mix(x,b[j],distance-i));
 }
 export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=new TextureBudget()){
+  const visible=new Set();
+  let bounds, painted=false;
   const figures=new Map(),textures=new TextureCache(memory);let lastTick=null,revision=findPath.revision;
   function updateTexture(state,p,frame,lod,action){
     const female=p.female??(p.gender==='Female'),colour=p.key%6,key=[female,colour,frame,lod,action].join('/');
@@ -100,6 +103,10 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
       if(!village.npc)p.walkPosition=sprite.visible?unproject(sprite.x,sprite.y):state.to;
     }
     if(!sprite.visible)return;
+    // Keep route progress and picking state independent of render culling.
+    sprite.renderable=inWalkerBounds(sprite.x,sprite.y,bounds);
+    if(!sprite.renderable)return;
+    painted=true;
     let depth=foliageDepth(sprite.x,sprite.y,village.sites);
     if(task?.spot?.front&&task.action)depth=Math.max(depth,(task.site.u1+task.site.v1)*100+.001);
     if(!state.outdoors&&!state.blocked&&(!task||!task.action||task.action==='Carrying')){
@@ -210,12 +217,16 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     const i=Math.min(Math.floor(state.distance),path.length-1),x=path[i][0],tx=path[i+1]?.[0]??x;
     if(tx!==x)state.left=tx<x;
   }
-  function clear(){for(const state of figures.values())discard(state);figures.clear();memory.trim();lastTick=null;}
+  function clear(){for(const state of figures.values())discard(state);figures.clear();visible.clear();painted=false;memory.trim();lastTick=null;}
   function update(population,camera,tick,moved){
     if(camera.zoom<=DETAIL_THRESHOLD){if(!figures.size)return false;clear();return true;}
     if(!moved&&tick===lastTick&&revision===findPath.revision)return false;
     const days=lastTick===null?0:Math.min(1,tick-lastTick);lastTick=tick;
-    const [u,v]=unproject(camera.x,camera.y),visible=new Set();
+    const [u,v]=unproject(camera.x,camera.y);
+    bounds=camera.bounds();
+    visible.clear();
+    const previouslyPainted=painted;
+    painted=false;
     for(const village of population.villages){
       if(Math.hypot(u-village.u,v-village.v)>18+(camera.width+camera.height)/camera.zoom/32)continue;
       for(const p of village.residents){visible.add(p);move(p,village,days,camera.zoom,camera.reducedMotion,tick);}
@@ -228,7 +239,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
         visible.add(key);move(walker,town,days,camera.zoom,camera.reducedMotion,tick);
       }
     }
-    revision=findPath.revision;let changed=!!visible.size;
+    revision=findPath.revision;let changed=painted||previouslyPainted;
     for(const [p,state] of figures)if(!visible.has(p)){discard(state);figures.delete(p);changed=true;}
     memory.trim();
     return changed;
@@ -236,7 +247,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
   function pick(camera,x,y){
     let closest=null,best=1;
     for(const [p,{sprite,walker}] of figures){
-      if(walker||!sprite.visible||sprite.alpha<.2)continue;
+      if(walker||!sprite.renderable||!sprite.visible||sprite.alpha<.2)continue;
       const [sx,sy]=camera.screenAt(sprite.x,sprite.y),h=sprite.height*camera.zoom;
       const score=((sx-x)/Math.max(7,h*.26))**2+((sy-y-h*.45)/Math.max(9,h*.55))**2;
       if(score<best){best=score;closest=p;}
@@ -246,7 +257,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
   function visibleCount(camera){
     let n=0;
     for(const {sprite} of figures.values()){
-      if(!sprite.visible||sprite.alpha<=0)continue;
+      if(!sprite.renderable||!sprite.visible||sprite.alpha<=0)continue;
       const [x,y]=camera.screenAt(sprite.x,sprite.y);
       if(x>=0&&x<camera.width&&y>=0&&y<camera.height)n++;
     }

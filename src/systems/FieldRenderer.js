@@ -184,7 +184,7 @@ function release(view) {
 
 export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
   const layer = world.addChild(new pixi.Container({sortableChildren:true}));
-  const plots = new Map(), gatePlans = new WeakMap();
+  const plots = new Map(), gatePlans = new WeakMap(), wanted = new Set();
   // Index the visible boundary pieces by screen column for nearby walkers.
   const columns = new Map();
   function indexHedge(piece) {
@@ -231,8 +231,8 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways) {
       const [left,top,right,bottom] = camera.bounds();
       const frost = recipe.some(({style,alpha})=>style==="winter" && alpha>=.30);
       const autumn = recipe.some(({style,alpha})=>style==="autumn" && alpha>=.30);
-      const season = frost ? "winter" : [...recipe].reverse().find(({alpha})=>alpha>.55)?.style;
-      const wanted = new Set();
+      const season = frost ? "winter" : recipe.findLast(({alpha})=>alpha>.55)?.style;
+      wanted.clear();
       let changed = false;
       for (const field of opacity > 0 ? manager.fields : []) {
         const [west] = project(field.u0,field.v1);

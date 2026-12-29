@@ -60,3 +60,13 @@ The renderer targets 192 MiB by default. Devices reporting at most 4 GiB of RAM,
 Repeat the same pan and zoom path and return to the same scene after each pass. Compare textureMiB, textureCount and idleTextures after streaming settles. Persistent growth across repeated passes warrants investigation. peakTextureMiB and textureEvictions accumulate over the renderer lifetime, including before a sample reset. Check building previews and snow transitions as well as seasonal fades.
 
 Run `node --test tests/texture-budget.test.js` for deterministic checks. With a synthetic 4 MiB target and 1 MiB textures, 1,000 steps across two layers produced 1,996 evictions, six sprite and six canvas creations, and zero tracked bytes after invalidation. These are mock allocation counts. Actual browser memory, image quality and frame times require device testing.
+
+## Step 4 game loop and rendering
+
+Camera controls and chunk streaming still run on display frames. The foreground simulation accumulates elapsed time until at least 1/30 second is available and advances once with that whole interval. Slow frames retain their elapsed time. Pausing or changing speed settles any remainder at its original speed. Hidden time is excluded. Routine inspector refreshes run at up to 10 Hz, with immediate refresh for input and scene changes.
+
+The renderer combines map, walker and building changes into one Pixi submission. The scene report includes cumulative renders and simulation tick. Compare end minus start renders with the display interval count. The Pixi render timing is nested in the animation phase. The FPS figure measures browser frame callbacks, including idle frames.
+
+Run `node --test tests/frame-schedule.test.js`. A simulated minute at 120 Hz with no input schedules 1,800 simulation advances and 600 routine inspector checks over 7,200 callbacks. At normal speed this advances 20 calendar days. These are scheduled counts, not measured FPS or CPU savings.
+
+The browser benchmark now includes a fifth scene at Winchester with speed zero. After settling, the calendar should stay fixed and the renderer should allow at most one incidental redraw during the sample. For gameplay validation, use the same founded save at 1× and 10×, pause while inspecting villagers, edit a field and resume. Check worker movement, calendar progression, camera responsiveness, monthly autosaves and weather. Repeat at both 60 Hz and high refresh rates where available.

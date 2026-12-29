@@ -7,6 +7,7 @@ const runs=Number(process.env.ATLAS_RUNS||1);
 const scenes=[
   ["overview","",false],
   ["winchester","place=winchester&zoom=2",false],
+  ["paused","place=winchester&zoom=2&speed=0",false],
   ["winchester-pan","place=winchester&zoom=4",true],
   ["dorset-pan","place=dorset-coast&zoom=4",true]
 ];
@@ -40,6 +41,14 @@ async function main(){
         assert(sample.textureLimitMiB>0 && Number.isInteger(sample.textureEvictions));
         assert(sample.textureMiB<=sample.textureLimitMiB || sample.idleTextures===0,
           "Over budget with evictable textures");
+      }
+      const renders=data.scene.renders-start.renders;
+      assert(Number.isInteger(renders)&&renders>=0&&renders<=data.interval.samples+1,
+        "Expected at most one Pixi render per frame");
+      if(name==="paused"){
+        assert.equal(data.scene.speed,0);
+        assert.equal(data.scene.tick,start.tick);
+        assert(renders<=1,"Repeated Pixi draws in a settled paused view");
       }
       if(pan)assert.notEqual(data.scene.x,start.x,"Camera did not pan");
       results.push({run,name,browser:browser.version(),readyMs,start,...data});

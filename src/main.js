@@ -1,3 +1,4 @@
+import { FrameSchedule } from "./frame-schedule.js";
 import { beginFrame, endFrame, measure, profiling, setSceneReader } from "./performance-timings.js";
 import { Camera } from "./camera/camera.js";
 import { TERRAIN_FADE_END, TERRAIN_FADE_START } from "./config.js";
@@ -232,6 +233,8 @@ async function start() {
         camera.snapToTarget();
       }
       slot = entry.id === "autosave" ? null : entry.id;
+      schedule = new FrameSchedule();
+      lastTick = undefined;
       lastMonth = calendar.month;
       title.hide();
       gameControls.hidden = false;
@@ -307,31 +310,53 @@ async function start() {
   }
   let detailOpacity = opacityAt(camera.zoom);
 
+  let schedule = new FrameSchedule();
+  let lastTick, local, recipe, seasonKey, hudDay, hudSpeed, hudWeather;
+  let inputDirty = true;
+  let wasPaused = false;
+  const invalidateInput = () => { inputDirty = true; };
+  for (const type of ["click", "input", "change", "keydown", "keyup", "close", "focusin"]) {
+    document.addEventListener(type, invalidateInput, true);
+  }
   let lastFrame = performance.now();
   let wasAnimating = false;
   let previousSeason = "";
   let lastMonth = calendar.month;
   if(profiling)setSceneReader(()=>({
-    terrainMs,x:camera.x,y:camera.y,zoom:camera.zoom,speed:calendar.speed,running:founding.running,
+    terrainMs,x:camera.x,y:camera.y,zoom:camera.zoom,speed:calendar.speed,tick:calendar.tick,running:founding.running,
     population:population.villages.reduce((n,v)=>n+v.residents.length,0),
     weather:weather.sample(...unproject(camera.x,camera.y)).type,
     viewport:[camera.width,camera.height],dpr:window.devicePixelRatio,
     ...renderer.diagnostics(camera)
   }));
   function frame(now) {
+    if (document.hidden) {
+      lastFrame = now;
+      requestAnimationFrame(frame);
+      return;
+    }
     beginFrame(now);
     const elapsed = Math.max(0, (now - lastFrame) / 1000);
     const dt = clamp(elapsed, .001, .25);
     lastFrame = now;
 
     // Time stands still on the start page and until the hamlet is founded.
-    if (founding.running && !document.hidden && !villagers.paused && !fieldTool.editing) measure("Simulation: calendar",()=>calendar.advance(elapsed));
-    if (founding.running && calendar.month !== lastMonth) saveGame("autosave", "Autosave · " + hamletName());
-    lastMonth = calendar.month;
-    weather.update(calendar.tick, calendar.month);
-    measure("Simulation: villagers", () => population.advance(calendar.tick));
-    const recipe = seasonalLayers(calendar);
-    const seasonKey = recipe.map(({style, alpha}) => style + "/" + alpha).join(",");
+    const running = founding.running && !villagers.paused && !fieldTool.editing;
+    const paused = !calendar.speed || (founding.running && !running);
+    const pauseChanged = paused !== wasPaused;
+    wasPaused = paused;
+    if (profiling) measure("Simulation: calendar", () => schedule.advance(calendar, elapsed, running));
+    else schedule.advance(calendar, elapsed, running);
+    const progressed = calendar.tick !== lastTick;
+    if (progressed) {
+      lastTick = calendar.tick;
+      weather.update(lastTick, calendar.month);
+      measure("Simulation: villagers", () => population.advance(lastTick));
+      if (founding.running && calendar.month !== lastMonth) saveGame("autosave", "Autosave · " + hamletName());
+      lastMonth = calendar.month;
+      recipe = seasonalLayers(calendar);
+      seasonKey = recipe.map(({style, alpha}) => style + "/" + alpha).join(",");
+    }
     const moved = controls.step(dt);
     if (moved) {
       buildMenu.update();
@@ -341,15 +366,20 @@ async function start() {
     const targetOpacity = opacityAt(camera.zoom);
     const blend = 1 - Math.exp(-dt * 9.8);
     const nextOpacity = camera.reducedMotion ? targetOpacity : approach(detailOpacity, targetOpacity, blend, .008);
-    const fieldsChanged = measure("Terrain: fields", () => renderer.updateFields(camera, recipe, nextOpacity));
-    const animate = camera.zoom >= 3 && !camera.reducedMotion && !document.hidden;
-    const redraw = needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason
+    const inspect = schedule.inspect(now, running && !paused,
+      moved || pointerChanged || inputDirty || pauseChanged || buildingOverlayChanged || needsRender);
+    const checkFields = progressed || moved || inputDirty || renderer.terrainDirty || needsRender
+      || nextOpacity !== detailOpacity || fieldTool.editing || buildingOverlayChanged || pauseChanged;
+    inputDirty = false;
+    const fieldsChanged = checkFields && measure("Terrain: fields", () => renderer.updateFields(camera, recipe, nextOpacity));
+    const animate = camera.zoom >= 3 && !camera.reducedMotion;
+    const redraw = pauseChanged || needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason
       || nextOpacity !== detailOpacity || animate !== wasAnimating;
     const villagersChanged = measure("Renderer: villagers",()=>renderer.villagers.update(population, camera, calendar.tick, moved || needsRender));
     if (redraw) {
       detailOpacity = nextOpacity;
-      const { count, pending, tier } = measure("Renderer: map and buildings", () => renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, now, subregionToggle.checked));
-      map.dataset.lod = String(tier);
+      const { count, pending, tier } = measure("Renderer: map and buildings", () => renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, subregionToggle.checked));
+      if (map.dataset.lod !== String(tier)) map.dataset.lod = String(tier);
       hud.update(count, detailOpacity, renderer.realm, subregionToggle.checked ? renderer.subregion : null, subregionToggle.checked);
       needsRender = pending;
     }
@@ -363,16 +393,23 @@ async function start() {
       }
       pointerChanged = false;
     }
-    const local = weather.sample(...unproject(camera.x, camera.y));
-    calendarHUD.update(local);
-    measure("Overlay: weather", () => weatherEffects.draw(local, now, dt, calendar.speed > 0 && !camera.reducedMotion && !document.hidden));
-    measure("Renderer: animation", () => renderer.animate(camera, now, animate, villagersChanged && !redraw, calendar.speed > 0 ? local : null));
-    measure("Overlay: clouds", () => clouds.draw(camera, now, moved));
+    if (progressed || moved || redraw) local = weather.sample(...unproject(camera.x, camera.y));
+    const day = Math.floor(calendar.tick);
+    if (day !== hudDay || calendar.speed !== hudSpeed || local.type !== hudWeather) {
+      calendarHUD.update(local);
+      hudDay = day;
+      hudSpeed = calendar.speed;
+      hudWeather = local.type;
+    }
+    measure("Overlay: weather", () => weatherEffects.draw(local, now, dt, !paused && !camera.reducedMotion));
+    measure("Renderer: animation", () => renderer.present(camera, now, animate, redraw || villagersChanged, local, paused));
+    measure("Overlay: clouds", () => clouds.draw(camera, now, moved || pauseChanged, paused));
     measure("Overlay: contours", () => contours.draw(camera, now, moved));
     measure("Overlay: navigation", () => navigation.draw(pointer));
     measure("UI: tools and inspectors",()=>{
       fieldTool.draw(now, moved, renderer.fieldLod);
       roadTool.draw(moved);
+      if (!inspect) return;
       inspector.update(camera, renderer.fieldLod);
       buildingInspector.update();
       villagers.update();
@@ -383,7 +420,7 @@ async function start() {
     requestAnimationFrame(frame);
   }
 
-  document.addEventListener("visibilitychange", () => { lastFrame = performance.now(); });
+  document.addEventListener("visibilitychange", () => { lastFrame = performance.now(); needsRender = true; });
   frame(lastFrame);
   notice.hidden = true;
   title.ready();

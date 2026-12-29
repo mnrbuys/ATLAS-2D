@@ -100,7 +100,7 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
   const selection=new pixi.Graphics(),layer=new pixi.Container({sortableChildren:true}),preview=new pixi.Container(),outline=new pixi.Graphics(),entranceMarker=new pixi.Graphics();
   const guide=new pixi.Graphics(),blocked=new pixi.Graphics();
   preview.addChild(guide,outline,blocked,entranceMarker);world.addChild(selection,layer,preview);
-  const entries=new Map(),textures=new TextureCache(memory,192);
+  const animated=new Set(),entries=new Map(),textures=new TextureCache(memory,192);
   const pasturePlans=new WeakMap();
   let ghost=null,ghostKey="",previousPlacement=null,dirty=true,currentLOD=2,roadRevision=pastureRoadRevision;
   manager.addEventListener("selection",()=>{dirty=true;});manager.addEventListener("footprintchange",()=>{dirty=true;});
@@ -124,6 +124,7 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
   }
   function discard(sprite,asset){sprite.destroy();memory.release(asset.texture);}
   function remove(entry){
+    if(entry.effect)animated.delete(entry.effect);
     memory.release(entry.asset.texture);
     if(entry.snow)memory.release(entry.snow.asset.texture);
     entry.group.destroy({children:true});
@@ -188,7 +189,7 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
       entry.snow.sprite.alpha=snow;
     }else if(entry.snow){discard(entry.snow.sprite,entry.snow.asset);entry.snow=null;}
     if(lod===0&&entry.effect===undefined){entry.effect=addEffects(entry.group,entry.asset.surface.effects,(site.id*.618)%1);
-      if(entry.effect)drawEffects(entry.effect,0);}
+      if(entry.effect){animated.add(entry.effect);drawEffects(entry.effect,0);}}
   }
   function drawFootprint(graphic,rect,color,fillAlpha,width){graphic.clear();if(!rect)return;
     graphic.poly(fieldCorners(rect).flat()).fill({color,alpha:fillAlpha}).stroke({color,width,alpha:.95});}
@@ -257,8 +258,12 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
       drawFootprint(outline,rect,color,.32,2/camera.zoom);drawPreviewGrid(placement?.grid,camera.zoom);
       drawEntrance(placement,camera.zoom);return lod;
     },
-    animate(now){if(!entries.size)return false;const seconds=now/1000;let updated=0;
-      for(const {effect} of entries.values()){if(!effect||seconds-effect.active.last<1/30)continue;drawEffects(effect,seconds);if(++updated>=72)break;}
+    animate(now){if(!animated.size)return false;const seconds=now/1000;let updated=0;
+      for(const effect of animated){
+        if(seconds-effect.active.last<1/30)continue;
+        drawEffects(effect,seconds);
+        if(++updated>=72)break;
+      }
       return updated>0;},
     occludeMotion(context) {
       if (!entries.size) return;

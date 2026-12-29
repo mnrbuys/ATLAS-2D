@@ -75,8 +75,8 @@ export function makeClouds(sky) {
       canvas.height = Math.ceil(height * ratio);
       lastPaint = -Infinity;
     },
-    draw(camera, now, moved) {
-      const drifting = !camera.reducedMotion && !document.hidden;
+    draw(camera, now, moved, paused) {
+      const drifting = !paused && !camera.reducedMotion && !document.hidden;
       if (drifting && lastFrame !== undefined) {
         const dt = Math.min(.20, (now - lastFrame) / 1000);
         const [a, b, c, d] = camera.projection;
