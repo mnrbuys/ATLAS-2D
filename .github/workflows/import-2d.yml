@@ -23,9 +23,9 @@ jobs:
 
       - name: Fetch the last 2D snapshot of Atlas
         run: |
-          git clone https://<scrubbed-url-domain>/mnrbuys/Atlas.git /tmp/atlas
+          git clone https://github.com/mnrbuys/Atlas.git /tmp/atlas
           cd /tmp/atlas
-          git checkout ebf89d114c3020de7021e1e13c1849c4f0c39130^
+          git checkout e7e6af3ab4ad499909aab05bb67dfebd4d397b43
           echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           test -f src/main.js && test -f styles.css
 
