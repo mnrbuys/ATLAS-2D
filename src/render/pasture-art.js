@@ -2,6 +2,7 @@ import { hash } from '../math.js';
 import { PLACEMENT_CELL_SIZE as CELL, project } from '../world/grid.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { fieldPoly, polyEdges } from '../systems/field-shape.js';
+import { mergeHedgeCuts } from '../systems/hedge-depth.js';
 
 export const isPasture = type => ['pasture','cow-pasture','horse-pasture','sheep-pasture'].includes(type);
 export let pastureRoadRevision = 0;
@@ -136,8 +137,10 @@ function hedge(c,a,b,frozen,lod,seed) {
 // buildings around it (one sprite for a whole ring cannot be both in front of
 // and behind things). Returns [{surface,a,b}] where a and b are the piece's
 // ends in the same local map coordinates as `building`. Piece boundaries are
-// moved out of gateways so no gate is ever cut in two.
-export function makeHedgePieces(building,frozen,lod,gates) {
+// moved out of gateways so no gate is ever cut in two. `extraCuts(i)` may add
+// split points (fractions along side i) where a nearby building's footprint
+// starts or ends, so that no piece straddles a building.
+export function makeHedgePieces(building,frozen,lod,gates,extraCuts=null) {
   const poly=fieldPoly(building),n=poly.length,pieces=[];
   const step=[.5,1,2][lod]??2;
   for(let i=0;i<n;i++) {
@@ -152,8 +155,10 @@ export function makeHedgePieces(building,frozen,lod,gates) {
     });
     // Edge-on runs have no horizontal span to interpolate across.
     const spacing=a[0]===b[0] ? CELL*Math.SQRT2 : step;
-    const count=Math.max(1,Math.round(tiles/spacing)),cuts=[0];
+    const count=Math.max(1,Math.round(tiles/spacing));
+    let cuts=[0];
     for(let k=1;k<count;k++){let t=k/count;for(const [s,e] of openings)if(t>s&&t<e)t=e;if(t>cuts.at(-1)+1e-6&&t<1-1e-6)cuts.push(t);}
+    if(extraCuts)cuts=mergeHedgeCuts(cuts,extraCuts(i,ua,ub)??[],openings,tiles);
     cuts.push(1);
     for(let k=0;k<cuts.length-1;k++) {
       const c0=cuts[k],c1=cuts[k+1],pa=mix(a,b,c0),pb=mix(a,b,c1);
