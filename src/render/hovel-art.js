@@ -1,7 +1,7 @@
 import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
-import { up, poly, line, oval, shadow, layout, walls, sackPile, barrel, basket } from './brewing-art.js';
+import { up, poly, line, oval, shadow, layout, walls, basket } from './brewing-art.js';
 import { roofFaceLit } from './roof-weathering.js';
 
 // Tier 1 hovels: low, earthfast one-room dwellings for peasants and labourers.
@@ -248,16 +248,6 @@ function smokeHole(c,front,sv,{frozen,lod,seed}){
 
 // ---- Yard ------------------------------------------------------------------
 
-function woodpile(c,[x,y],lod){
-  shadow(c,[x,y],1.6,.45);
-  c.save();c.translate(x,y);c.scale(.5,.5);
-  for(let row=0;row<3;row++)for(let col=0;col<4-row%2;col++){
-    const q=[(col-1.5+(row%2)*.5)*1.13,-.45-row*.8];
-    line(c,[q[0]+1.65,q[1]-.88],q,'#765536',.87);
-    oval(c,q,.5,.39,'#bb9667');if(lod===0)oval(c,q,.19,.14,'#916943');
-  }
-  c.restore();
-}
 function choppingBlock(c,[x,y],lod){
   shadow(c,[x,y],.9,.3);
   poly(c,[[x-.7,y-1.1],[x+.7,y-1.1],[x+.7,y],[x-.7,y]],'#6f5137');
@@ -265,12 +255,6 @@ function choppingBlock(c,[x,y],lod){
   if(lod===0)oval(c,[x,y-1.1],.35,.13,'#9c7a4e');
   line(c,[x+.1,y-1.2],[x+.9,y-2.6],'#8a6a45',.3);
   poly(c,[[x+.7,y-2.7],[x+1.25,y-2.45],[x+1.05,y-2.05]],'#7b7d74');
-}
-function tub(c,[x,y]){
-  shadow(c,[x,y],1.4,.45);
-  poly(c,[[x-1.1,y-.85],[x+1.1,y-.85],[x+.95,y],[x-.95,y]],'#7c5a39');
-  oval(c,[x,y-.85],1.1,.42,'#a07c52');oval(c,[x,y-.87],.88,.32,'#3f4a48');
-  line(c,[x-1.05,y-.42],[x+1.05,y-.42],'#4e3a27',.2);
 }
 function ivy(c,p,s,h,seed,frozen,lod){
   if(lod===2)return;
@@ -361,17 +345,22 @@ export function makeHovelSurface(building,frozen,lod=0){
         line(c,[x+.5,y+.22],[x-.36,y-.58],frozen?'#5e5348':ROUNDWOOD,.26);
       }
     }});
-    // Sparse yard clutter: up to three props close up, two at mid zoom, none far out.
-    const max=[small?2:3,small?1:2,0][lod]??0;
+    // Yard clutter. The shared yard pass (building-yard.js) already gives every
+    // hovel a kitchen bed, a woodpile and a water butt along its side and back
+    // edges, so the hovel adds only what that pass does not: a chopping block
+    // and baskets on the entrance strip, which the shared pass leaves clear,
+    // set off to either side of the doorstep path. Two close up (one on the
+    // smallest hovel), one at mid zoom, none far out.
+    const max=[small?1:2,1,0][lod]??0;
     if(max){
-      const slots=small?[[a.detail%2?.08:.92,.8],[a.detail%2?.92:.08,.32]]:[[.05,.24],[.76,.05],[.95,.76],[.24,.95]];
-      const kinds=small?[p=>basket(c,p),p=>(a.detail>2?tub(c,p):woodpile(c,p,lod))]
-        :[p=>woodpile(c,p,lod),p=>tub(c,p),p=>{basket(c,p);if(lod===0)basket(c,[p[0]+1.3,p[1]+.3]);},p=>sackPile(c,p,seed+3,lod===0?3:2),p=>choppingBlock(c,p,lod),p=>barrel(c,p,1.3,.55)];
-      const o=Math.floor(hash(seed,0,220)*kinds.length);
-      let placed=0;
-      slots.forEach((s,k)=>{
-        if(placed>=max||(!small&&hash(seed,k,221)>.7))return;
-        const p=point(...s),draw=small?kinds[k]:kinds[(k+o)%kinds.length];placed++;
+      const strip=small?.95:.93;
+      // The small hovel's door is off-centre; keep its prop on the far side.
+      const along=small?[entry<.5?.12:.88]:(a.detail%2?[.15,.85]:[.85,.15]);
+      const spot=u=>front===1?[strip,u]:[u,strip];
+      const kinds=[p=>choppingBlock(c,p,lod),p=>{basket(c,p);if(lod===0&&!small)basket(c,[p[0]+1.1,p[1]+.3]);}];
+      const first=a.detail>2?1:0;
+      along.slice(0,max).forEach((u,k)=>{
+        const p=point(...spot(u)),draw=kinds[(first+k)%kinds.length];
         items.push({y:p[1],draw:()=>draw(p)});
       });
     }
