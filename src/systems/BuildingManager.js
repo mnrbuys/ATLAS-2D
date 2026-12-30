@@ -9,13 +9,14 @@ import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js"
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
 import { isHarbourWarehouse, stockRoom } from "./ResourceEconomy.js";
-import { advanceProduction } from "./production.js";
+import { advanceProduction, batchInputs } from "./production.js";
 import { supplyWorkshops, wanted } from "./Haulage.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
   {id:"food",name:"Farming & Food",icon:"\uD83C\uDF3E"},
   {id:"livestock",name:"Livestock",icon:"\uD83D\uDC11"},
+  {id:"textiles",name:"Textiles",icon:"🧵"},
   {id:"wood",name:"Woodworks",icon:"\uD83C\uDF32"},
   {id:"gathering",name:"Gathering",icon:"\uD83C\uDFF9"},
   {id:"mining",name:"Mines & Smithing",icon:"⛏️"},
@@ -38,14 +39,16 @@ const catalog = [
   ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",4,6,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
   ["brew-house","Brew House","food",4,5,"workshop","Food Production",null,{Malt:2},{Ale:2}],
-  // The barn stores carcasses and hides from slaughter. Its herdsman feeds
+  // The barn stores wool, carcasses and hides. Its herdsman feeds
   // the pastures with grain fetched straight from the granary.
   ["barn","Barn","livestock",4,6,"barn","Storage"],
   ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{},{"Raw Milk":2}],
-  ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry",null,{},{Wool:2}],
+  ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry"],
   ["dairy","Dairy","livestock",4,4,"cottage","Food Production",null,{"Raw Milk":2},{Cheese:1}],
   ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Carcasses:1},{Meat:4}],
   ["tannery","Tannery","livestock",5,6,"yard","Mid Production",null,{Hides:2},{Leather:1}],
+  ["weaver","Weaver","textiles",5,5,"workshop","Crafting",null,{Wool:1,Flax:1},{Cloth:1},"any"],
+  ["tailor","Tailor","textiles",4,5,"workshop","Crafting",null,{Cloth:1,Hides:1},{Clothes:1},"any"],
   ["forester","Forester’s Lodge","wood",4,5,"yard","Forestry"],
   ["logging-camp","Logging Camp","wood",5,5,"yard","Extraction",null,{},{Logs:4}],
   ["firewood-yard","Firewood Yard","wood",5,5,"yard","Mid Production",null,{Logs:2},{Firewood:8}],
@@ -54,7 +57,7 @@ const catalog = [
   ["woodworker","Woodworker","wood",4,4,"workshop","Crafting",null,{Planks:2},{"Wooden Goods":1}],
   ["carpenters-workshop","Carpenter’s Workshop","wood",4,4,"workshop","Crafting",null,{Logs:1},{"Wooden Shingles":4}],
   ["joiners-workshop","Joiner’s Workshop","wood",4,4,"workshop","Crafting",null,{Planks:2},{"Wooden Furniture":1}],
-  ["hunters-lodge","Hunter's Lodge","gathering",4,4,"cottage","Gathering",null,{},{Game:1}],
+  ["hunters-lodge","Hunter's Lodge","gathering",4,4,"cottage","Gathering",null,{},{Game:1,Hides:1}],
   ["fishery","Fishery","gathering",4,5,"yard","Gathering","water",{},{Fish:2}],
   ["fish-pond","Fish Pond","gathering",8,8,"pond","Husbandry",null,{},{Fish:1}],
   // Coastal salt pans: seawater is let in at high tide and left to
@@ -87,11 +90,15 @@ const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120,"small-h
 // Goods a service building keeps on hand. The innkeeper fetches ale from
 // the brew house or a store and keeps up to two barrels' worth of five.
 const STOCKS={tavern:{Ale:5}};
+// Products brought in by pasture and field workers, outside timed recipes.
+// Keep food grain and carcasses in their dedicated stores.
+const COLLECTABLE={barn:["Wool","Hides"],granary:["Flax"],"small-granary":["Flax"]};
 const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
-export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
+export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs,inputMode])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
   // Every recipe with ingredients draws on real stock; nothing is conjured.
-  recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:Object.keys(inputs).length>0}:null,
+  collectable:COLLECTABLE[id],
+  recipe:outputs?{inputs,outputs,anyInput:inputMode==="any",days:constraint==="rock"?6:4,stockBacked:Object.keys(inputs).length>0}:null,
   stocks:STOCKS[id]??null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   beds:homes[id]?.beds, housingTier:homes[id]?.tier, upgradeTo:churches[id]?.upgradeTo ?? homes[id]?.upgradeTo,
@@ -276,7 +283,12 @@ export function productionStatus(building, sources=[]){
   if(!building.workRate)return "Waiting for workers";
   if(total(building.inventory.output)+total(recipe.outputs)>capacity)return "Output buffer full";
   const {input}=building.inventory;
-  if(!hasInputs(input,recipe.inputs)){
+  if(recipe.anyInput){
+    if(!batchInputs(recipe,input)){
+      const available=batchInputs(recipe,input,sources);
+      return available ? "Awaiting delivery of "+available[0][0] : "Waiting for "+Object.keys(recipe.inputs).join(" or ");
+    }
+  }else if(!hasInputs(input,recipe.inputs)){
     const lacking=Object.entries(recipe.inputs).filter(([item,amount])=>(input[item]??0)<amount).map(([item])=>item);
     const none=lacking.filter(item=>(input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<recipe.inputs[item]);
     if(none.length)return building.type==="butcher"?"Waiting for carcasses from a barn":"Waiting for "+none.join(" and ")+" in a store or producer";

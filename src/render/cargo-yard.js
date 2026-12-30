@@ -4,7 +4,7 @@ import { barrel, line, mix, oval, poly, sackPile, shadow, up } from "./brewing-a
 const forms = new Map([
   ["Logs","L"], ["Planks","P"], ["Wooden Shingles","P"],
   ["Wheat Grain","S"], ["Barley","S"], ["Salt","S"], ["Flour","S"], ["Malt","S"],
-  ["Wool","S"], ["Charcoal","S"], ["Ale","B"], ["Brine","B"], ["Smoked Fish","B"],
+  ["Wool","S"], ["Flax","S"], ["Charcoal","S"], ["Ale","B"], ["Brine","B"], ["Smoked Fish","B"],
 ]);
 
 // A compact description doubles as the texture key. Reserve one stack for

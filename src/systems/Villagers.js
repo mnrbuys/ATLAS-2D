@@ -41,7 +41,7 @@ const TRADES = {
   "small-farmhouse":"Farmer", farmhouse:"Farmer", "small-granary":"Granary keeper", granary:"Granary keeper",
   "water-mill":"Miller", windmill:"Miller", bakery:"Baker", malthouse:"Maltster", "brew-house":"Brewer",
   barn:"Herdsman", "cow-pasture":"Cowherd", "sheep-pasture":"Shepherd", "horse-pasture":"Groom",
-  dairy:"Dairy worker", butcher:"Butcher", tannery:"Tanner", forester:"Forester", "logging-camp":"Woodcutter",
+  dairy:"Dairy worker", butcher:"Butcher", tannery:"Tanner", weaver:"Weaver", tailor:"Tailor", forester:"Forester", "logging-camp":"Woodcutter",
   "firewood-yard":"Wood splitter", "sawyer-yard":"Sawyer", "charcoal-burner":"Charcoal burner", woodworker:"Woodworker",
   "hunters-lodge":"Hunter", fishery:"Fisher", "fish-pond":"Fisher", saltern:"Salter", "salt-house":"Salt maker",
   smokehouse:"Fish smoker", "surface-mine":"Miner", "deep-mine":"Miner", quarry:"Quarryman", "clay-pit":"Clay digger", mason:"Mason",

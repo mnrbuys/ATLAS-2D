@@ -110,6 +110,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
           + (entry.category === "harbour" && entry.role === "Storage" ? " · " + entry.capacity + " units" : "")
           + (entry.churchTier ? " · "+entry.worshipCapacity+" worshippers · "+
               (entry.upgradeTo ? "Upgrades to Stone Church" : materialsText(churches[entry.id].materials)) : "")
+          + (entry.recipe?.anyInput ? " · "+Object.keys(entry.recipe.inputs).join(" or ")+" → "+Object.keys(entry.recipe.outputs).join(" + ") : "")
           + (entry.seats ? ` · ${entry.seats} pupils` : "")
           + ((entry.constraint || entry.id==="forester" || entry.id==="logging-camp") ? " · " + placementHint(entry.id) : "")
         : entry.housingTier>=2 ? `${occupancy} beds · ${materialsText(houseMaterials(entry.id))}`

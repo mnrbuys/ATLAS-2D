@@ -17,6 +17,16 @@ export function takeProductionInputs(sources, missing) {
   return true;
 }
 
+// An alternative recipe spends exactly one ingredient per batch. Use stock
+// already delivered before drawing from local sources in a pathless world.
+export function batchInputs(recipe,input,sources=[]){
+  const entries=Object.entries(recipe.inputs);
+  if(!recipe.anyInput)return entries;
+  const choice=entries.find(([item,n])=>(input[item]??0)>=n) ??
+    entries.find(([item,n])=>sources.reduce((sum,b)=>sum+(b.inventory.output[item]??0),input[item]??0)>=n);
+  return choice ? [choice] : null;
+}
+
 // Nothing is conjured. Every ingredient must already sit in the input
 // buffer (carried in by the building's workers, see Haulage.js) or, when no
 // path network exists yet, be drawn from real stock in `sources`.
@@ -24,10 +34,13 @@ export function advanceProduction(building, recipe, capacity, days, sources = []
   const {workRate, inventory} = building;
   if (building.productionPaused || building.construction || building.npcTown || !(workRate > 0) || !(days > 0)) return;
   const {input, output} = inventory;
-  const inputs = Object.entries(recipe.inputs), outputs = Object.entries(recipe.outputs);
+  const outputs = Object.entries(recipe.outputs);
+  const required = recipe.anyInput ? null : Object.entries(recipe.inputs);
   const batchSize = total(recipe.outputs);
   let work = days * workRate;
   while (work > 0 && total(output) + batchSize <= capacity && !atTarget(recipe,room)) {
+    const inputs=required ?? batchInputs(recipe,input,sources);
+    if(!inputs)break;
     const missing = inputs.map(([item, amount]) => [item, Math.max(0, amount - (input[item] ?? 0))]).filter(([, amount]) => amount > 0);
     if (total(input) + missing.reduce((sum, [, amount]) => sum + amount, 0) > capacity) break;
     if (missing.length && !takeProductionInputs(sources, missing)) break;

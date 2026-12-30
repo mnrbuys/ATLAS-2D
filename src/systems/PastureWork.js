@@ -1,5 +1,5 @@
 import { unproject } from "../world/grid.js";
-import { planSlaughter, workSlaughter } from "./Slaughter.js";
+import { planSlaughter, planShearing, workLivestock } from "./Slaughter.js";
 import { travel } from "./Footpaths.js";
 import { feedingSpot, feedState } from "./Livestock.js";
 
@@ -70,14 +70,16 @@ export function supplyPastures(fields, population, path, start, end) {
   const groups = new Map();
   for (const field of fields) {
     if (!field.supplementFeed || !field.herd?.length) field.feedTask?.cancel();
-    if (field.npcTown || (!field.herd?.length && !field.slaughterTask)) {
+    if (field.npcTown || (!field.herd?.length && !field.slaughterTask && !field.shearingTask)) {
       field.slaughterTask?.cancel();
+      field.shearingTask?.cancel();
       continue;
     }
     const village = population?.near((field.u0+field.u1)/2,(field.v0+field.v1)/2);
     if (!village || !path) {
       field.feedTask?.cancel();
       field.slaughterTask?.cancel();
+      field.shearingTask?.cancel();
       field.slaughterStatus = "Needs a nearby settlement with a staffed barn.";
       field.feedStatus = "Needs a nearby settlement with a staffed barn.";
       continue;
@@ -112,8 +114,9 @@ export function supplyPastures(fields, population, path, start, end) {
       }
     }
     planSlaughter(plots,village,sites,workers,path,end);
+    planShearing(plots,village,workers,path,end);
     for (const worker of workers) {
-      if (worker.farmTask?.slaughter) workSlaughter(worker.farmTask,path,end-start,end);
+      if (worker.farmTask?.slaughter || worker.farmTask?.shearing) workLivestock(worker.farmTask,path,end-start,end);
       else if (worker.farmTask?.feed) haul(worker.farmTask,path,end-start,end);
     }
   }

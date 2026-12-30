@@ -287,6 +287,7 @@ export class FieldManager extends EventTarget {
     field.feedTask?.cancel();
     if (field.house?.garden === field) delete field.house.garden;
     field.slaughterTask?.cancel();
+    field.shearingTask?.cancel();
     this.fields.splice(index,1);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
     if (this.selected === field) this.select(null);

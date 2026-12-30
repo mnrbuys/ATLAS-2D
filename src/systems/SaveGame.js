@@ -1,3 +1,4 @@
+import { deliverLivestockGoods } from "./Slaughter.js";
 import { BUILDINGS } from "./BuildingManager.js";
 import { goods, isStore, priorities, targets } from "./ResourceEconomy.js";
 import { Village } from "./Villagers.js";
@@ -68,13 +69,12 @@ function saveVillage(village, ref) {
 export function serializeGame({calendar, buildings, fields, roadManager, population, baseline, founding, camera}) {
   const own = buildings.buildings.filter(b => !baseline.buildings.includes(b));
   // Trips restart after loading. Save carried grain back at its source and
-  // slaughtered stock at its destination without mutating the live trip.
+  // wool and slaughter goods at their destination without mutating live trips.
   const inventories = new Map(own.map(b => [b,clone(b.inventory)]));
-  for (const {feedTask,slaughterTask} of fields.fields) {
-    if (slaughterTask?.carrying && inventories.has(slaughterTask.barn)) {
-      const output=inventories.get(slaughterTask.barn).output;
-      output.Carcasses=(output.Carcasses??0)+1;
-      output.Hides=(output.Hides??0)+1;
+  for (const {feedTask,slaughterTask,shearingTask} of fields.fields) {
+    for(const task of [slaughterTask,shearingTask]){
+      if(task?.carrying && inventories.has(task.barn))
+        deliverLivestockGoods(task,inventories.get(task.barn).output);
     }
     if (feedTask?.load && inventories.has(feedTask.bin))
       inventories.get(feedTask.bin).output[feedTask.item] += feedTask.load;

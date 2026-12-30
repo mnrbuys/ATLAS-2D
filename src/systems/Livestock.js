@@ -9,6 +9,14 @@ export const LIVESTOCK = Object.freeze({
   "sheep-pasture": {name:"Sheep", one:"sheep", many:"sheep", young:"lamb", youngs:"lambs",
     ration:.25, mature:YEAR, gestation:5*DAYS_PER_MONTH},
 });
+// The fleece belongs to the animal and travels with it during pasture rotation.
+export const FLEECE_DAYS = 3*DAYS_PER_MONTH;
+export const isShorn = (animal,tick) => tick < (animal.shornAt ?? -Infinity)+FLEECE_DAYS;
+export function readyToShear(field,tick) {
+  if(field.pastureType!=="sheep-pasture" || field.hungry || field.npcTown)return null;
+  return field.herd.find(a=>tick-a.born>=LIVESTOCK["sheep-pasture"].mature && !a.hunger && !isShorn(a,tick));
+}
+
 export const livestockOf = field => LIVESTOCK[field?.pastureType] ?? null;
 
 // One unit feeds one cow or four sheep for a day. Area limits the grass
@@ -208,6 +216,11 @@ export function herdSummary(field, tick) {
   const {adults, young, total, expecting} = herdCounts(field, tick);
   const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
   const info = [plural(total,kind.one,kind.many) + " · " + adults + " mature · " + plural(young,kind.young,kind.youngs) + " growing."];
+  if (field.pastureType==="sheep-pasture" && total) {
+    const task=field.shearingTask;
+    info.push(task ? (task.carrying ? "Taking wool to the barn." : "Herdsman collecting wool.")
+      : field.shearingStatus || "Healthy adult sheep grow a fleece every "+FLEECE_DAYS+" days.");
+  }
   if (expecting) info.push(plural(expecting,kind.young,kind.youngs) + " expected.");
   if (total && field.hungry) info.push("Feed shortage. Breeding paused.");
   else if (!total) info.push("Transfer animals here from another pasture.");

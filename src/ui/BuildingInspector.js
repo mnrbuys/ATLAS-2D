@@ -13,7 +13,7 @@ import { PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { BUILD_CATEGORIES, BUILDINGS, constructionPhase, productionStatus } from "../systems/BuildingManager.js";
 import { DEFAULT_STALL_CANOPY, STALL_CANOPIES } from "../world/market-stall.js";
 
-const describe = items => Object.entries(items).map(([name, count]) => name + (count === 1 ? "" : " × " + count)).join(" + ");
+const describe = (items,separator=" + ") => Object.entries(items).map(([name, count]) => name + (count === 1 ? "" : " × " + count)).join(separator);
 const used = buffer => Object.values(buffer).reduce((sum, amount) => sum + amount, 0);
 function renderBuffer(list, buffer, expected) {
   const items = new Set([...Object.keys(expected), ...Object.keys(buffer)]);
@@ -224,7 +224,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
         : used(selected.inventory.output) >= capacity ? "Storehouse full" : "Ready to collect surplus goods")
       : limited && !selected.productionPaused ? "Village limit · Production resumes when a full batch fits."
       : farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
-      : barn ? "Herdsmen carry grain from the granary to the pastures, then bring surplus livestock back as carcasses and hides."
+      : barn ? "Herdsmen bring grain to pastures, shear mature sheep for wool and return with hides and carcasses from surplus livestock."
       : tavern ? tavernStatus(selected, population?.forSite(selected))
       : grain ? "Farmers deliver harvested crops here."
       : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected, sources);
@@ -240,12 +240,12 @@ export function createBuildingInspector(panel, manager, options = {}) {
     el("output").closest("section").hidden = tavern;
     el("output-label").textContent = isHarbourWarehouse(selected) ? "Shipping cargo" : store ? "Stored goods" : grain ? "Stored crops" : home ? "Household stores" : "Outputs";
     el("production-title").textContent = store ? "Storage" : farm ? "Assigned fields" : barn ? "Husbandry" : tavern ? "Ale cellar" : grain ? "Storage" : home ? "Household" : "Production";
-    el("recipe").hidden = store || farm || grain || home || tavern;
+    el("recipe").hidden = store || farm || grain || home || tavern || barn;
     el("state").textContent = recipe && selected.type!=="logging-camp" && !limited && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = home && !capacity ? String(used(output)) : used(output) + " / " + capacity;
     renderBuffer(el("input"), input, recipe?.inputs ?? stocks ?? {});
-    renderBuffer(el("output"), output, barn ? {Carcasses:1, Hides:1} : recipe?.outputs ?? {});
+    renderBuffer(el("output"), output, barn ? {Wool:1, Carcasses:1, Hides:1} : recipe?.outputs ?? {});
     productionButton.hidden = !recipe;
     productionButton.textContent = selected.productionPaused ? "Resume production" : "Pause production";
   }
@@ -295,7 +295,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
       + " · Cell " + cell(u0 - tileU) + ", " + cell(v0 - tileV)
       + " · " + (u1 - u0) * PLACEMENT_CELLS_PER_TILE + " × " + (v1 - v0) * PLACEMENT_CELLS_PER_TILE + " cells";
     el("recipe").textContent = selected.type==="logging-camp" ? "1 mature tree → "+recipe.outputs.Logs+" Logs" : recipe
-      ? (describe(recipe.inputs) || "Local resources") + " → " + describe(recipe.outputs) + " · " + recipe.days + " days"
+      ? (describe(recipe.inputs,recipe.anyInput ? " or " : " + ") || "Local resources") + " → " + describe(recipe.outputs) + " · " + recipe.days + " days"
       : "No recipe assigned";
     previous = "";
     update();

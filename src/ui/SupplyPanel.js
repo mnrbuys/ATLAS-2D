@@ -1,13 +1,13 @@
 import { BUILDINGS } from "../systems/BuildingManager.js";
 import { wanted } from "../systems/Haulage.js";
-import { goods, isStore, priorities, stockReport, stockTotal, targets } from "../systems/ResourceEconomy.js";
+import { collectableGoods, goods, isStore, priorities, stockReport, stockTotal, targets } from "../systems/ResourceEconomy.js";
 
 const suppliers = new Map([
   ["Wheat Grain", ["Granary"]], ["Barley", ["Granary"]],
-  ["Carcasses", ["Barn"]], ["Hides", ["Barn"]],
+  ["Carcasses", ["Barn"]],
 ]);
 for (const def of Object.values(BUILDINGS)) {
-  for (const item of Object.keys(def.recipe?.outputs ?? {})) {
+  for (const item of collectableGoods(def)) {
     if (!suppliers.has(item)) suppliers.set(item, []);
     suppliers.get(item).push(def.name);
   }
@@ -54,9 +54,11 @@ export function createSupplyPanel(el, refresh) {
     const stock = rows.find(row => row.item === product)?.stock ?? 0;
     const blocked = target != null && !!product && stock + def.recipe.outputs[product] > target;
     const missing = ingredients.filter(item => (site.inventory.input[item] ?? 0) < inputs[item]);
-    const waiting = !inbound.length && missing.length && site.workRate && !site.productionPaused && !blocked
-      && (!def.recipe || stockTotal(site.inventory.output) + stockTotal(def.recipe.outputs) <= def.capacity)
-      && missing.every(item => rows.some(row => row.item === item && row.stock > row.reserved));
+    const available = item => rows.some(row => row.item === item && row.stock > row.reserved);
+    const needsStock = def.recipe?.anyInput ? missing.length===ingredients.length && missing.some(available)
+      : missing.length && missing.every(available);
+    const waiting = !inbound.length && needsStock && site.workRate && !site.productionPaused && !blocked
+      && (!def.recipe || stockTotal(site.inventory.output) + stockTotal(def.recipe.outputs) <= def.capacity);
     const key = JSON.stringify([site.id, site.type, waiting, site.supplyPriority, site.collectItem, village.stockTargets, rows, inbound]);
     if (key === last) return blocked;
     last = key;
@@ -70,7 +72,7 @@ export function createSupplyPanel(el, refresh) {
       limit.value = String(target ?? "");
     }
     el("chain").textContent = storage ? "Collection settings apply to new trips. Workshops take priority."
-      : ingredients.map(item => item + " ← " + (suppliers.get(item) ?? ["Storehouse"]).join(" or ")).join("\n");
+      : (def.recipe?.anyInput ? "Use either material, one per batch.\n" : "") + ingredients.map(item => item + " ← " + (suppliers.get(item) ?? ["Storehouse"]).join(" or ")).join("\n");
     el("inbound").textContent = waiting ? "No delivery scheduled. Check access and worker assignments." : inbound.map(t =>
       (t.loaded ? "Carrying " : "Fetching ") + t.quantity + " × " + t.item + " from #" + t.source).join("\n");
 

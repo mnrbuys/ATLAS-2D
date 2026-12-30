@@ -114,6 +114,8 @@ export function createVillagerInspector(map, camera, population, renderer, focus
       const {field,action,bin} = p.farmTask;
       // Workshop and tavern supply runs have no field.
       const activity = p.farmTask.haul ? (p.farmTask.load ? action+" to "+siteName(p.farmTask.site) : action+" at "+siteName(p.farmTask.source)) :
+        p.farmTask.shearing ? (p.farmTask.carrying ? "Taking wool to the barn" :
+          (action ? "Shearing sheep at " : "Going to shear sheep at ")+field.name) :
         p.farmTask.slaughter ? (p.farmTask.carrying ? "Returning a carcass to the barn" :
         (action ? "Slaughtering surplus livestock at " : "Collecting surplus livestock at ")+field.name) :
         p.farmTask.feed ? (action === "Carrying" ? "Bringing feed to "+field.name : "Collecting feed at granary #"+bin.id) :

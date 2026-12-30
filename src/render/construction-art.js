@@ -35,6 +35,8 @@ const plans = {
   "brew-house":[hall([.05,.3,.63,.92],8,5.8,{boards:true}),hall([.64,.38,.78,.86],4.4,1.2,{open:true,alongT:true})],
   dairy:[hall([.12,.12,.72,.64],5.4,4.2)],
   butcher:[hall([.08,.08,.9,.64],6,4.6,{plinth:.9})],
+  weaver:[hall([.08,.08,.85,.64],7.1,4.8)],
+  tailor:[hall([.10,.08,.90,.68],9.2,5.4,{alongT:true})],
   tannery:[hall([.06,.06,.5,.42],4.8,4,{boards:true,alongT:true})],
   forester:[hall([.12,.07,.82,.5],4.7,4.2,{alongT:true,boards:true})],
   "logging-camp":[hall([.08,.08,.44,.42],4.2,3.8,{boards:true})],
@@ -390,7 +392,7 @@ export function makeConstructionSurface(building,frozen,lod,stage) {
     if(lod<2 && stage>1) ladder(surface.context,g,L.turn,height);
     return surface;
   }
-  const roofKind=homes[building.type]?.tier>=2||building.type==="stone-church"||building.type==="cathedral"||["school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
+  const roofKind=homes[building.type]?.tier>=2||building.type==="stone-church"||building.type==="cathedral"||["weaver","tailor","school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
   const blocks=parts(building).map(part=>({...part,roofKind,school:part===schoolHall}));
   const bounds=buildingBounds(building);
   if(building.type==="cathedral")bounds[1]-=30;
