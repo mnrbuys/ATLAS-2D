@@ -10,6 +10,7 @@ import { BUILDINGS, constructionPhase, buildingModelSize, buildingOrigin, entran
 import { boatModel, heave, paintBoat } from "../render/boat-art.js";
 import { makeBuildingSurface, structureSurface } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
+import { makeCottageSurface } from "../render/cottage-art.js";
 import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/parish-church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
@@ -159,7 +160,7 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
     const phase=constructionPhase(site);
     const diagonal=Boolean(site.poly);
     const [width,depthSpan]=buildingModelSize(site);
-    const hovel=type.startsWith('hovel-');
+    const house=BUILDINGS[type]?.beds;
     const church=isChurch(type);
     // Waterfront works paint their own construction stages (piles, part-laid
     // deck) and take no shrubs, which would otherwise land in the water.
@@ -172,13 +173,13 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
     const greenery=isPasture(type)||harbour||isHarbourWarehouse(site)?null:plantingSeed(site)^((stallSeed??0)&31);
     // The preview and the placed hovel share one site-based appearance, so
     // what you see while rotating is exactly what gets built.
-    const appearanceSeed=hovel?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
-    const local={type,cargo:loads,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,architectureStyle:style,
+    const appearanceSeed=house?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
+    const local={type,upgradeTo:site.upgrade?.target,cargo:loads,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,architectureStyle:style,
       // Quay planks are laid in world cells so joined quays continue them.
       ...(harbour?{waterDepth,stage:phase,joins,wet,cell:[Math.round(site.u0/PLACEMENT_CELL_SIZE),Math.round(site.v0/PLACEMENT_CELL_SIZE)]}:{})};
-    const variant=hovel?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
-    const paint=hovel?makeHovelSurface:church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
-    return cached([type,visualStage,style.key,rotation,waterEdge,waterDepth,joins,wet,local.u1,local.v1,lod,frozen,variant,loads,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
+    const variant=house?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
+    const paint=house?(BUILDINGS[type].housingTier===2?makeCottageSurface:makeHovelSurface):church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
+    return cached([type,local.upgradeTo,visualStage,style.key,rotation,waterEdge,waterDepth,joins,wet,local.u1,local.v1,lod,frozen,variant,loads,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
       // Diagonal sites paint the same model through a 45° ground frame.
       withGroundFrame(diagonal?DIAGONAL_FRAME:null,()=>{
         if(phase&&!harbour)return paintPlacedBuilding(makeConstructionSurface,local,frozen,lod,visualStage);
@@ -217,10 +218,10 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
     const assetFor=frozen=>buildingAsset(site,lod,frozen,plan,false,loads);
     let entry=entries.get(site);
     // Repaint a quay when a neighbour is added or removed beside it.
-    if(entry?.lod!==lod||entry.phase!==phase||entry.style!==style.key||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy||entry.loads!==loads||entry.joins!==site.joins){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
+    if(entry?.lod!==lod||entry.type!==site.type||entry.phase!==phase||entry.style!==style.key||entry?.gateKey!==plan?.key||entry.stallCanopy!==site.stallCanopy||entry.loads!==loads||entry.joins!==site.joins){if(entry)remove(entry);const asset=assetFor(false),group=new pixi.Container();
       group.zIndex=depth(site)*100;
       group.position.set(...project(...buildingOrigin(site)));layer.addChild(group);
-      entry={asset,group,loads,phase,style:style.key,sprite:add(asset,group),lod,gateKey:plan?.key,stallCanopy:site.stallCanopy,joins:site.joins};entries.set(site,entry);}
+      entry={asset,group,loads,phase,type:site.type,style:style.key,sprite:add(asset,group),lod,gateKey:plan?.key,stallCanopy:site.stallCanopy,joins:site.joins};entries.set(site,entry);}
     if(snow>0){if(!entry.snow){const asset=assetFor(true),sprite=add(asset,entry.group);
       if(entry.effect)entry.group.setChildIndex(sprite,entry.group.getChildIndex(entry.sprite)+1);entry.snow={asset,sprite};}
       entry.snow.sprite.alpha=snow;

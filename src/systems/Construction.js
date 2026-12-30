@@ -1,3 +1,4 @@
+import { materialPlan } from "./Housing.js";
 import { fieldPoly, polyEdges } from "./field-shape.js";
 import { travel, WALK_SPEED } from "./Footpaths.js";
 import { centre, isChild, workRate } from "./Villagers.js";
@@ -16,6 +17,8 @@ export function constructionStages(type) {
   return ["Foundations",type.includes("stone") || masonry.has(type) ? "Masonry" : "Framing","Roof timbers"];
 }
 
+const jobFor = site => site.upgrade ?? site.construction;
+const settlement = (population,site) => site.upgrade ? population.forSite(site) : population.near(...centre(site));
 const workshop = b => b.type === WORKSHOP;
 
 // Prefer separate places along the two near walls. Walk around to the
@@ -42,7 +45,7 @@ function workSpots(site) {
 }
 
 function dispatch(worker,site,path) {
-  const job = site.construction;
+  const job = jobFor(site);
   job.spots ??= workSpots(site);
   for (const spot of job.spots) {
     if (spot.busy) continue;
@@ -83,14 +86,19 @@ function crewFor(village) {
 }
 
 export function waitingReason(population,site) {
-  const village = population.near(...centre(site));
+  const village = settlement(population,site);
   const {workers,founding} = crewFor(village);
   if (founding && !workshop(site)) {
     const planned = village && [...population.manager.projects].some(b=>workshop(b) && population.near(...centre(b))===village);
     return planned ? "Queued · Waiting for the first workshop to open." : "Place a Builders’ Workshop nearby under Construct → Civic.";
   }
   if (!workers.length) return founding ? "Free an adult to build the first workshop." : "Assign a worker at the Builders’ Workshop.";
-  if (site.construction.blocked) return isHarbourStructure(site.type)
+  const job=jobFor(site);
+  if (job.materials) {
+    const {missing}=materialPlan(village,job.materials);
+    if (missing) return "Still needed · "+missing;
+  }
+  if (job.blocked) return isHarbourStructure(site.type)
     ? "No clear path. Build out from the bank or from a finished quay so builders can reach it."
     : "No clear path. Leave space alongside the site and workshop.";
   if (workers.every(p=>p.buildTask)) return "Queued · Builders are working elsewhere.";
@@ -102,8 +110,8 @@ export function advanceConstruction(population,days) {
   if (!manager.projects.size || !path) return;
   const queues = new Map();
   for (const site of manager.projects) {
-    const village = population.near(...centre(site));
-    const job = site.construction;
+    const village = settlement(population,site);
+    const job = jobFor(site);
     for (const task of job.crew) {
       if (!village?.residents.includes(task.worker)) task.cancel();
     }
@@ -125,10 +133,19 @@ export function advanceConstruction(population,days) {
       }
       if (!task) {
         for (const site of queue) {
-          if (site.construction.crew.size >= 3) continue;
+          const job=jobFor(site);
+          if (job.crew.size >= 3) continue;
+          const plan=job.materials && materialPlan(village,job.materials);
+          if (plan?.missing) continue;
           task = dispatch(worker,site,path);
-          if (task) break;
-          site.construction.blocked = true;
+          if (task) {
+            if (plan) {
+              for (const {output,item,n} of plan.transfers) output[item]-=n;
+              job.materials=null;
+            }
+            break;
+          }
+          job.blocked = true;
         }
       }
       if (!task) continue;
@@ -151,7 +168,7 @@ export function advanceConstruction(population,days) {
     // Credit the crew together so one worker cannot finish a building and
     // give the next worker a second turn in the same simulation interval.
     for (const site of queue) {
-      const job = site.construction;
+      const job = jobFor(site);
       const active = [...job.crew].filter(t=>t.days>0);
       const work = active.reduce((n,t)=>n+t.days*workRate(t.worker),0);
       if (!work) continue;

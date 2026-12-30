@@ -1,3 +1,4 @@
+import { cottageMaterials, materialsText } from "../systems/Housing.js";
 import { placementGrid } from "../render/placement-grid.js";
 import { buildingLOD } from "../systems/BuildingRenderer.js";
 import { BUILD_CATEGORIES, BUILDINGS, buildingFootprint, entranceSegment, placementHint } from "../systems/BuildingManager.js";
@@ -85,9 +86,16 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
     }
     list.setAttribute("aria-labelledby", "build-tab-" + id);
     list.replaceChildren();
+    let tier;
     for (const entry of Object.values(BUILDINGS)) {
       // Pastures are designated with the field tool; keep legacy types readable.
       if (entry.category !== id || entry.appearance === "pasture") continue;
+      if (entry.housingTier && tier!==entry.housingTier) {
+        tier=entry.housingTier;
+        const heading=document.createElement("h3");
+        heading.textContent=tier===1?"Tier 1 · Hovels":"Tier 2 · Cottages";
+        list.append(heading);
+      }
       const item = document.createElement("button");
       item.type = "button";
       item.className = "build-item";
@@ -101,7 +109,8 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
           + (entry.category === "harbour" && entry.role === "Storage" ? " · " + entry.capacity + " units" : "")
           + (entry.seats ? ` · ${entry.seats} pupils` : "")
           + ((entry.constraint || entry.id==="forester" || entry.id==="logging-camp") ? " · " + placementHint(entry.id) : "")
-        : `Houses ${occupancy} people`;
+        : entry.housingTier===2 ? `${occupancy} beds · ${materialsText(cottageMaterials(entry.id))}`
+        : `${occupancy} beds · Can upgrade to Tier 2`;
       item.append(name, description);
       item.addEventListener("click", () => start(entry));
       list.append(item);

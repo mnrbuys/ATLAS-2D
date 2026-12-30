@@ -100,6 +100,8 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
     buildings: own.map(b => ({
       ...(b.type==="logging-camp"?{plotsOnly:!!b.plotsOnly}:{}),
       type: b.type, u: b.u0, v: b.v0, rotation: b.rotation, diagonal: Boolean(b.poly),
+      ...(b.upgrade ? {upgrading:true} : {}),
+      ...((b.upgrade || (b.construction && BUILDINGS[b.type].housingTier===2)) && {materialsPaid:!(b.upgrade??b.construction).materials}),
       completion: b.completion, required: b.construction?.required ?? null,
       ...(Number.isFinite(b.builtAt)?{builtAt:b.builtAt}:{}),
       inventory: inventories.get(b), progress: b.progress, activeDays: b.activeDays,
@@ -187,6 +189,8 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
       site.completion = s.completion;
       site.construction.required = s.required;
     }
+    if (s.upgrading && buildings.upgradeHouse(site)) site.completion=s.completion;
+    if (s.materialsPaid && (site.upgrade || site.construction)) (site.upgrade??site.construction).materials=null;
     if (Number.isFinite(s.builtAt) && s.builtAt>=0 && s.builtAt<=calendar.tick && !pending) site.builtAt=s.builtAt;
     Object.assign(site, {inventory: clone(s.inventory) ?? {input:{}, output:{}}, progress: s.progress, activeDays: s.activeDays,
       productionPaused: s.productionPaused === true});

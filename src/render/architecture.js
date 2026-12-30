@@ -38,7 +38,7 @@ export function nextConditionTick(site, tick) {
 
 // Six paint milestones within the original three gameplay phases.
 export function constructionVisualStage(site) {
-  if(!site.construction)return 0;
+  if(!site.construction && !site.upgrade)return 0;
   return clamp(1+Math.floor((site.completion??0)*6/100),1,6);
 }
 export function architectureFor(site, terrain, tick=0, preview=false) {
