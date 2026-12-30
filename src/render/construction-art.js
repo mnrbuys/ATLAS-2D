@@ -1,3 +1,4 @@
+import { cathedralParts } from "./cathedral-art.js";
 import { homes } from "../systems/Housing.js";
 import { townhouseFrame, makeTownhouseSurface } from "./townhouse-art.js";
 import { cottageFrame, makeCottageSurface } from "./cottage-art.js";
@@ -7,7 +8,7 @@ import { hash } from "../math.js";
 import { architectureStyle, materialHex } from "./architecture.js";
 import { buildingBounds, structureSurface } from "./building-art.js";
 import { castShadow } from "./building-shadow.js";
-import { roundWindow, tower, uprights } from "./parish-church-art.js";
+import { makeChurchSurface, roundWindow, tower, uprights } from "./parish-church-art.js";
 import { fisheryTurn } from "./fishery-art.js";
 import { mix, up, poly, line, oval, shadow, layout, box, walls, gabled, roofFace, door, windowOpening, barrel } from "./brewing-art.js";
 
@@ -67,10 +68,11 @@ function parts({type,appearanceSeed:a}) {
       small ? 4.25+a.variant*.08 : 5+a.variant*.12,
       small ? 3.65+a.wall*.12 : 4.4+a.wall*.18,{stone,alongT:true,entry:small ? 2 : 1})];
   }
+  if (type==="cathedral")return cathedralParts;
   if (type.endsWith("-church")) {
     const style = {stone,alongT:true,boards:!stone,church:true};
     return [
-      hall([.3,.03,.7,.27],stone ? 19.5 : 13.5,stone ? 5.2 : 10,{...style,hip:true,tower:true}),
+      hall([.3,.03,.7,.27],stone ? 19.5 : 13.5,stone ? 9 : 10,{...style,hip:true,tower:true}),
       hall([.13,.25,.87,.72],stone ? 8.2 : 7,stone ? 6.4 : 7.5,style),
       hall([.25,.7,.75,.95],stone ? 6.6 : 6,stone ? 5.2 : 6,{...style,chancel:true}),
     ];
@@ -366,6 +368,17 @@ function yard(c,L,frozen,lod) {
 export function makeConstructionSurface(building,frozen,lod,stage) {
   const phase=Math.ceil(stage/2);
   const L=layout(building.type==="fishery" ? {...building,rotation:fisheryTurn(building)} : building);
+  if(building.upgradeTo==="stone-church"){
+    const model=stage<4 ? building : {...building,type:building.upgradeTo};
+    const surface=makeChurchSurface(model,frozen,lod,building.siteSeed);
+    const [tower,nave]=parts(model);
+    for(const part of [tower,nave]){
+      const g=L.quad(...part.rect);
+      scaffold(surface.context,g,L.turn,part.h,lod);
+      if(lod<2 && stage>1)ladder(surface.context,g,L.turn,Math.min(10,part.h));
+    }
+    return surface;
+  }
   if(building.upgradeTo){
     // Keep the occupied dwelling standing under the builders' scaffold.
     const model=stage<4 ? building : {...building,type:building.upgradeTo};
@@ -377,9 +390,11 @@ export function makeConstructionSurface(building,frozen,lod,stage) {
     if(lod<2 && stage>1) ladder(surface.context,g,L.turn,height);
     return surface;
   }
-  const roofKind=homes[building.type]?.tier>=2||(building.type.endsWith("-church")&&building.type.includes("stone"))||["school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
+  const roofKind=homes[building.type]?.tier>=2||building.type==="stone-church"||building.type==="cathedral"||["school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
   const blocks=parts(building).map(part=>({...part,roofKind,school:part===schoolHall}));
-  const surface=structureSurface(buildingBounds(building),c=>{
+  const bounds=buildingBounds(building);
+  if(building.type==="cathedral")bounds[1]-=30;
+  const surface=structureSurface(bounds,c=>{
     yard(c,L,frozen,lod);
     const items=[];
     for(const part of blocks) {

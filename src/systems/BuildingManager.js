@@ -1,3 +1,4 @@
+import { churches, churchCatalog } from "./Churches.js";
 import { homes, housingCatalog, houseMaterials } from "./Housing.js";
 import { unload } from "./Shipping.js";
 import { Biome } from "../config.js";
@@ -24,8 +25,7 @@ export const BUILD_CATEGORIES = Object.freeze([
 ]);
 const catalog = [
   ...housingCatalog,
-  ["timber-church","Timber Church","civic",4,6,"church","Worship"],
-  ["stone-church","Stone Church","civic",4,6,"church","Worship"],
+  ...churchCatalog,
   ["builders-workshop","Builders’ Workshop","civic",4,4,"workshop","Construction"],
   ["school","School","civic",4,5,"workshop","Education"],
   ["tavern","Tavern","civic",5,5,"workshop","Hospitality"],
@@ -94,7 +94,8 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:Object.keys(inputs).length>0}:null,
   stocks:STOCKS[id]??null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
-  beds:homes[id]?.beds, housingTier:homes[id]?.tier, upgradeTo:homes[id]?.upgradeTo,
+  beds:homes[id]?.beds, housingTier:homes[id]?.tier, upgradeTo:churches[id]?.upgradeTo ?? homes[id]?.upgradeTo,
+  churchTier:churches[id]?.tier, worshipCapacity:churches[id]?.places,
   seats:id==="school"?8:0,
   // Waterfront works are infrastructure: nobody is employed on a bare quay.
   // A barn keeps one herdsman.
@@ -169,7 +170,7 @@ export function footprintOverlapsRect(building,rect){
 // 0: t = 0, 1: s = 1, 2: t = 1 (the usual street front), 3: s = 0, and that
 // frame turns clockwise with `rotation`. These are the sides each painter
 // puts its main door on; everything else uses side 2.
-const ENTRANCE_SIDE={farmhouse:1,"small-farmhouse":1,barn:1,windmill:0,"timber-church":0,"stone-church":0};
+const ENTRANCE_SIDE={farmhouse:1,"small-farmhouse":1,barn:1,windmill:0};
 // Footprint edge (0: v = 0, 1: u = max, 2: v = max, 3: u = 0 in model space)
 // that carries the building's main door.
 export function entranceEdge(building){
@@ -184,7 +185,7 @@ export function entranceEdge(building){
   // no door; edge 2 is only a reference point for paths and work spots.
   if(building.type===QUAY)return 2;
   if((building.type==="fishery"||isHarbourStructure(building.type))&&water)return (edge+2)&3;
-  let side=ENTRANCE_SIDE[building.type]??2;
+  let side=def.churchTier ? 0 : ENTRANCE_SIDE[building.type]??2;
   if(def.beds && !(def.width===3 && def.height===3)){
     // Larger homes put the door in the long wall, as the painter does.
     const [u,v]=buildingModelSize(building),along=turn&1?v:u,across=turn&1?u:v;
@@ -506,23 +507,28 @@ export class BuildingManager extends EventTarget {
     building.completion = pending ? 0 : 100;
     if (pending) {
       const {width,height} = BUILDINGS[type];
-      const materials=houseMaterials(type);
+      const materials=churches[type]?.materials ?? houseMaterials(type);
       const days = (2 + width*height*.45)*(homes[type]?.buildTime ?? 1);
-      building.construction = {required:type.includes("stone") ? days*1.5 : days, crew:new Set(), materials};
+      building.construction = {required:type.includes("stone") || type==="cathedral" ? days*1.5 : days, crew:new Set(), materials};
       this.projects.add(building);
     }
     this.buildings.push(building);
     if(isHarbourStructure(type))this.#refreshHarbour();
     this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));this.select(building);return building;
   }
-  // A renovation shares the builders' queue but leaves the occupied house
-  // in the village. Neither its garden nor its entrance changes identity.
   upgradeHouse(site) {
+    return !!BUILDINGS[site?.type]?.housingTier && this.startUpgrade(site);
+  }
+
+  // Keep the original site in service until the builders hand it over.
+  startUpgrade(site) {
     const target=BUILDINGS[site?.type]?.upgradeTo;
     if (!target || site.npcTown || site.construction || site.upgrade || !this.buildings.includes(site)) return false;
     const {width,height}=BUILDINGS[target];
-    site.upgrade={target,required:(2+width*height*.45)*homes[target].upgradeTime*(homes[target].stone?1.5:1),
-      crew:new Set(),materials:houseMaterials(target,true)};
+    const home=homes[target];
+    const factor=home ? home.upgradeTime*(home.stone?1.5:1) : 1;
+    site.upgrade={target,required:(2+width*height*.45)*factor,
+      crew:new Set(),materials:churches[target]?.renovation ?? houseMaterials(target,true)};
     site.completion=0;
     this.projects.add(site);
     this.dispatchEvent(new CustomEvent("upgradechange",{detail:site}));

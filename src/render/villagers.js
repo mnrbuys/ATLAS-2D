@@ -26,11 +26,11 @@ function itinerary(p,village){
   if(village.npc)return village.sites;
   const visit=roles=>village.sites.filter(b=>roles.includes(BUILDINGS[b.type].role));
   const pick=choices=>choices[p.id%choices.length];
-  const market=pick(visit(['Trade','Logistics'])),stores=pick(visit(['Storage'])),church=pick(visit(['Worship']));
+  const market=pick(visit(['Trade','Logistics'])),stores=pick(visit(['Storage'])),church=p.church;
   const work=p.work??p.school;
   const [camp,wander]=!p.home&&village.yard?village.yard(p)??[]:[];
   const stops=[p.home??camp,work,stores,market,p.home??wander,work,church].filter(Boolean);
-  return stops.length?stops:village.sites;
+  return stops.length?stops:village.sites.filter(b=>BUILDINGS[b.type].role!=="Worship");
 }
 function crossApron(sprite,site,fraction){
   if(!hasInterior(site)||fraction<=0)return;
@@ -183,7 +183,9 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     if(!state.path||state.search){
       const background=village.npc&&findPath.incremental;
       if(!state.search||revision!==findPath.revision){
-        const stops=itinerary(p,village),index=Math.floor(hash(p.key,5)*stops.length);
+        const stops=itinerary(p,village);
+        if(!stops.length){sprite.visible=false;return;}
+        const index=Math.floor(hash(p.key,5)*stops.length);
         state.index=index;state.at=stops[index];
         if(background){
           state.visits=0;

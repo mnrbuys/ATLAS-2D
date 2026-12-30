@@ -22,7 +22,7 @@ const GROUPS = {
   food:["bakery","water-mill","windmill","brew-house","malthouse","dairy","butcher","smokehouse","salt-house"],
   fisher:["fishery","fish-pond","saltern"],
   trader:["trade-house","market-stall","storehouse","small-storehouse","granary","small-granary","tavern"],
-  clerk:["timber-church","stone-church","school"],
+  clerk:["timber-church","stone-church","cathedral","school"],
 };
 const byWork = new Map(Object.entries(GROUPS).flatMap(([style,types])=>types.map(type=>[type,style])));
 export function villagerClothing(person) {

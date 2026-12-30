@@ -173,7 +173,7 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
     // The preview and the placed house share one site-based appearance, so
     // what you see while rotating is exactly what gets built.
     const appearanceSeed=house?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
-    const local={type,upgradeTo:site.upgrade?.target,cargo:loads,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,architectureStyle:style,
+    const local={type,siteSeed:seed,upgradeTo:site.upgrade?.target,cargo:loads,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,architectureStyle:style,
       // Quay planks are laid in world cells so joined quays continue them.
       ...(harbour?{waterDepth,stage:phase,joins,wet,cell:[Math.round(site.u0/PLACEMENT_CELL_SIZE),Math.round(site.v0/PLACEMENT_CELL_SIZE)]}:{})};
     const variant=house?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
