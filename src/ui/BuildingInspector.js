@@ -1,3 +1,4 @@
+import { cottageMaterials, materialsText } from "../systems/Housing.js";
 import { createShippingPanel } from "./ShippingPanel.js";
 import { isHarbourStructure } from "../systems/harbour.js";
 import { createSupplyPanel } from "./SupplyPanel.js";
@@ -68,6 +69,32 @@ export function createBuildingInspector(panel, manager, options = {}) {
     delete selected.forestStatus;
     update();
   });
+  const upgradeButton=el("upgrade");
+  upgradeButton.addEventListener("click",()=>{
+    if (!selected) return;
+    if (selected.upgrade) manager.cancelUpgrade(selected);
+    else manager.upgradeHouse(selected);
+  });
+  let shownMaterials;
+  function housing() {
+    const def=BUILDINGS[selected?.type];
+    const show=!!def?.beds && !selected.npcTown && !(def.housingTier===1 && selected.construction);
+    el("housing").hidden=!show;
+    if (!show) return;
+    const job=selected.upgrade??selected.construction;
+    shownMaterials=job?.materials;
+    const target=def.upgradeTo;
+    const canUpgrade=target && !job;
+    const cancel=selected.upgrade && job.materials;
+    upgradeButton.hidden=!(canUpgrade || cancel);
+    upgradeButton.textContent=cancel ? "Cancel queued upgrade" : "Upgrade to Tier 2";
+    const cottage=target?BUILDINGS[target]:def;
+    el("housing-title").textContent=target ? "Tier 2 · "+cottage.name.split(" · ")[0]+" · "+cottage.beds+" beds"
+      : "Tier 2 · "+def.beds+" beds";
+    const bill=canUpgrade ? cottageMaterials(target,true) : job?.materials;
+    el("housing-info").textContent=(bill ? materialsText(bill)+". " : "")+
+      (target ? "Residents stay during upgrades. " : "")+"Cottages use one-third less firewood in winter.";
+  }
   const plotButton = document.createElement("button");
   plotButton.type="button";
   plotButton.textContent="Draw forestry plot";
@@ -97,12 +124,12 @@ export function createBuildingInspector(panel, manager, options = {}) {
   }
 
   function updateConstruction() {
-    const job = selected.construction;
+    const job = selected.upgrade??selected.construction;
     const percent = Math.floor(selected.completion);
     let heading = "Construction complete", detail = "";
     if (job) {
       const stage = constructionPhase(selected);
-      const stages = constructionStages(selected.type);
+      const stages = selected.upgrade ? ["Reinforcing walls","Upper floor","Roof and chimney"] : constructionStages(selected.type);
       heading = stage+" / 3 · "+stages[stage-1];
       detail = job.crew.size ? [...job.crew].map(t=>fullName(t.worker)+" · "+(t.action ?? "On the way")).join("\n")
         : waitingReason(population,selected);
@@ -125,7 +152,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
   }
   function update() {
     if (!selected || selected.npcTown) return;
-    if (selected.construction || selected.type === WORKSHOP) {
+    if (selected.construction || selected.upgrade || selected.type === WORKSHOP) {
+      if (BUILDINGS[selected.type].beds && shownMaterials!==(selected.upgrade??selected.construction)?.materials) housing();
       updateConstruction();
       return;
     }
@@ -208,7 +236,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
     selected = manager.selected;
     confirm.hidden = true;
     panel.hidden = !selected;
-    const building = !!selected?.construction;
+    const building = !!(selected?.construction || selected?.upgrade);
+    housing();
     const workshop = !selected?.npcTown && selected?.type === WORKSHOP;
     el("construction").hidden = !building && !workshop;
     productionButton.hidden = true;
@@ -223,7 +252,9 @@ export function createBuildingInspector(panel, manager, options = {}) {
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];
     el("title").textContent = selected.npcTown ? name : name + " #" + selected.id;
-    el("category").textContent = BUILD_CATEGORIES.find(entry => entry.id === category).name + " · " + role;
+    const tier=BUILDINGS[selected.type].housingTier;
+    el("category").textContent = BUILD_CATEGORIES.find(entry => entry.id === category).name + " · " +
+      (tier ? "Tier "+tier+(selected.upgrade?" · Upgrading":"") : role);
     el("terrain").textContent = selected.npcTown ? "NPC town · "+selected.npcTown : selected.terrainStatus + (!building && !workshop ? " · 100% complete" : "");
     const {u0, v0, u1, v1} = selected;
     const tileU = Math.floor(u0), tileV = Math.floor(v0);
@@ -238,6 +269,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     update();
   }
   manager.addEventListener("selection",syncSelection);
+  manager.addEventListener("upgradechange",({detail})=>{ if (detail===selected) syncSelection(); });
   manager.addEventListener("completed",({detail})=>{ if (detail === selected) syncSelection(); });
 
   return {update};

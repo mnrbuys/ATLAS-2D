@@ -1,3 +1,4 @@
+import { homes } from "./Housing.js";
 import { DAYS_PER_MONTH, MONTHS, MONTHS_PER_YEAR } from './Calendar.js';
 
 export const FIREWOOD = 'Firewood';
@@ -14,7 +15,7 @@ export function heatingDemand(day) {
 // One hearth per occupied home; unhoused residents share a campfire.
 // Give scarce fuel to the coldest households first, regardless of site order.
 export function heatHouseholds(village, day) {
-  const demand = heatingDemand(day);
+  const base = heatingDemand(day);
   const households = new Map();
   for (const resident of village.residents) {
     const key = resident.home ?? null;
@@ -26,6 +27,8 @@ export function heatHouseholds(village, day) {
   let unheated = 0;
   const exposed = [];
   for (const residents of [...households.values()].sort((a,b) => cold(b)-cold(a))) {
+    // Enclosed fireplaces stretch a unit of winter fuel from two days to three.
+    const demand=base===6 && homes[residents[0].home?.type]?.tier===2 ? 4 : base;
     if (reserve < demand) {
       const source = village.sites.find(b => !b.construction && !b.npcTown && (b.inventory?.output?.[FIREWOOD] ?? 0) >= 1);
       if (source) {
@@ -38,12 +41,12 @@ export function heatHouseholds(village, day) {
     else unheated++;
     for (const p of residents) {
       const previous = p.coldDays ?? 0;
-      p.coldDays = heated ? Math.max(0, previous-2) : demand === 6 ? previous+1 : Math.max(0, previous-1);
+      p.coldDays = heated ? Math.max(0, previous-2) : base === 6 ? previous+1 : Math.max(0, previous-1);
       if (p.coldDays >= COLD_LIMIT) exposed.push(p);
     }
   }
   village.heatReserve = reserve;
-  if (unheated && demand === 6 && (!village.unheatedHearths || day % 7 === 0)) {
+  if (unheated && base === 6 && (!village.unheatedHearths || day % 7 === 0)) {
     village.note(`${unheated} ${unheated === 1 ? 'hearth needs' : 'hearths need'} firewood. Prolonged cold can be fatal.`);
   }
   village.unheatedHearths = unheated;

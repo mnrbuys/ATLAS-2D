@@ -216,8 +216,11 @@ export class Village {
     }
     // Families get an exclusive home. Unattached adults can lodge together.
     const used = new Map();
+    // A newly enlarged cottage belongs to its household before it can
+    // be offered to a larger family on the waiting list.
+    const settled = ([{home}]) => (!!home?.upgrade || BUILDINGS[home?.type]?.housingTier===2) && homes.includes(home);
     const households = [...groups.values()].sort((a,b) =>
-      Number(!!b[0].family)-Number(!!a[0].family) || b.length-a.length);
+      Number(settled(b))-Number(settled(a)) || Number(!!b[0].family)-Number(!!a[0].family) || b.length-a.length);
     for (const group of households) {
       const fits = b => {
         const tenants = used.get(b) ?? [];

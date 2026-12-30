@@ -108,7 +108,7 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     body.append(top);
     if (p.buildTask) {
       const {site,action} = p.buildTask;
-      body.append(button((action ? "Building " : "Walking to ")+siteName(site)+" · "+Math.floor(site.completion)+"%",()=>jump(site)));
+      body.append(button((action ? (site.upgrade?"Upgrading ":"Building ") : "Walking to ")+siteName(site)+" · "+Math.floor(site.completion)+"%",()=>jump(site)));
     }
     if (p.farmTask) {
       const {field,action,bin} = p.farmTask;
@@ -130,7 +130,7 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     body.append(morale,bar);
     const cheer = entertainment(p);
     for (const [label,value,good] of [
-      ["Housing",p.home ? "Hovel" : "Homeless",p.home],
+      ["Housing",p.home ? BUILDINGS[p.home.type].name.split(" · ")[0] : "Homeless",p.home],
       ["Food",p.hunger ? p.hunger+" days without food" : "Fed",!p.hunger],
       ["Service",p.service ? "Church" : "No church",p.service],
       ["Entertainment",isChild(p) ? "Children's games" : cheer ? "Ale at the tavern" : "No tavern or ale",cheer > 0],

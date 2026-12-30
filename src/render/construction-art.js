@@ -1,3 +1,5 @@
+import { cottageFrame, makeCottageSurface } from "./cottage-art.js";
+import { makeHovelSurface } from "./hovel-art.js";
 import { schoolHall, schoolOpenings } from "./school-art.js";
 import { hash } from "../math.js";
 import { architectureStyle, materialHex } from "./architecture.js";
@@ -52,6 +54,7 @@ const plans = {
 
 function parts({type,appearanceSeed:a}) {
   const stone = type.includes("stone");
+  if (type.startsWith("cottage-")) return [cottageFrame(type)];
   if (type.startsWith("hovel-")) {
     const small = type.startsWith("hovel-2x2");
     return [hall(small ? [.165,.08,.835,.90] : [.15,.15,.85,.85],
@@ -357,7 +360,17 @@ function yard(c,L,frozen,lod) {
 export function makeConstructionSurface(building,frozen,lod,stage) {
   const phase=Math.ceil(stage/2);
   const L=layout(building.type==="fishery" ? {...building,rotation:fisheryTurn(building)} : building);
-  const roofKind=(building.type.endsWith("-church")&&building.type.includes("stone"))||["school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
+  if(building.upgradeTo){
+    // Keep the occupied dwelling standing under the builders' scaffold.
+    const frame=cottageFrame(building.upgradeTo);
+    const surface=stage<4 ? makeHovelSurface(building,frozen,lod)
+      : makeCottageSurface({...building,type:building.upgradeTo},frozen,lod);
+    const g=L.quad(...frame.rect);
+    scaffold(surface.context,g,L.turn,stage<4?6:frame.h,lod);
+    if(lod<2 && stage>1) ladder(surface.context,g,L.turn,stage<4?5:frame.h);
+    return surface;
+  }
+  const roofKind=building.type.startsWith("cottage-")||(building.type.endsWith("-church")&&building.type.includes("stone"))||["school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
   const blocks=parts(building).map(part=>({...part,roofKind,school:part===schoolHall}));
   const surface=structureSurface(buildingBounds(building),c=>{
     yard(c,L,frozen,lod);

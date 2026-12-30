@@ -1,3 +1,4 @@
+import { homes, housingCatalog, cottageMaterials } from "./Housing.js";
 import { unload } from "./Shipping.js";
 import { Biome } from "../config.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
@@ -22,12 +23,7 @@ export const BUILD_CATEGORIES = Object.freeze([
   {id:"harbour",name:"Harbour & Maritime",icon:"⚓"},
 ]);
 const catalog = [
-  ["hovel-2x2","Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
-  ["hovel-2x3","Hovel · 3 × 4","housing",3,4,"hovel","Housing"],
-  ["hovel-3x3","Hovel · 4 × 4","housing",4,4,"hovel","Housing"],
-  ["hovel-2x2-stone","Stone Hovel · 3 × 3","housing",3,3,"hovel","Housing"],
-  ["hovel-2x3-stone","Stone Hovel · 3 × 4","housing",3,4,"hovel","Housing"],
-  ["hovel-3x3-stone","Stone Hovel · 4 × 4","housing",4,4,"hovel","Housing"],
+  ...housingCatalog,
   ["timber-church","Timber Church","civic",4,6,"church","Worship"],
   ["stone-church","Stone Church","civic",4,6,"church","Worship"],
   ["builders-workshop","Builders’ Workshop","civic",4,4,"workshop","Construction"],
@@ -92,14 +88,13 @@ const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120,"small-h
 // the brew house or a store and keeps up to two barrels' worth of five.
 const STOCKS={tavern:{Ale:5}};
 const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
-const HOVEL_BEDS={"hovel-2x2":2,"hovel-2x3":3,"hovel-3x3":4};
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
   // Every recipe with ingredients draws on real stock; nothing is conjured.
   recipe:outputs?{inputs,outputs,days:constraint==="rock"?6:4,stockBacked:Object.keys(inputs).length>0}:null,
   stocks:STOCKS[id]??null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
-  beds:HOVEL_BEDS[id.replace(/-stone$/, "")],
+  beds:homes[id]?.beds, housingTier:homes[id]?.tier, upgradeTo:homes[id]?.upgradeTo,
   seats:id==="school"?8:0,
   // Waterfront works are infrastructure: nobody is employed on a bare quay.
   // A barn keeps one herdsman.
@@ -190,8 +185,8 @@ export function entranceEdge(building){
   if(building.type===QUAY)return 2;
   if((building.type==="fishery"||isHarbourStructure(building.type))&&water)return (edge+2)&3;
   let side=ENTRANCE_SIDE[building.type]??2;
-  if(def.architecture==="hovel"&&!building.type.startsWith("hovel-2x2")){
-    // Larger hovels put the door in the long wall, as the painter does.
+  if(def.beds && !(def.width===3 && def.height===3)){
+    // Larger homes put the door in the long wall, as the painter does.
     const [u,v]=buildingModelSize(building),along=turn&1?v:u,across=turn&1?u:v;
     side=across>=along?1:2;
   }
@@ -252,7 +247,7 @@ function diagonalWaterAccess(rect,probe){
 }
 
 export function constructionPhase(site) {
-  return site.construction ? Math.min(3,1+Math.floor(site.completion*3/100)) : 0;
+  return site.construction || site.upgrade ? Math.min(3,1+Math.floor(site.completion*3/100)) : 0;
 }
 
 export function productionStatus(building, sources=[]){
@@ -503,7 +498,7 @@ export class BuildingManager extends EventTarget {
         ? {stallCanopy:appearance.stallCanopy,stallSeed:appearance.stallSeed} : randomStallAppearance()
     ) : null;
     const building={...rect,id,type,rotation,waterEdge,terrainStatus:status,
-      ...(BUILDINGS[type].architecture==="hovel"?{appearanceSeed:hovelAppearance(siteSeed(rect))}:{}),
+      ...(BUILDINGS[type].beds?{appearanceSeed:hovelAppearance(siteSeed(rect))}:{}),
       ...stall,
       // Plain data so ships (and the save format) can read it directly.
       ...(isHarbourStructure(type)?{landEdge,waterDepth,wet,joins:0,berths:[]}:{}),
@@ -511,24 +506,58 @@ export class BuildingManager extends EventTarget {
     building.completion = pending ? 0 : 100;
     if (pending) {
       const {width,height} = BUILDINGS[type];
-      const days = 2 + width*height*.45;
-      building.construction = {required:type.includes("stone") ? days*1.5 : days, crew:new Set()};
+      const materials=cottageMaterials(type);
+      const days = (2 + width*height*.45)*(materials ? 1.65 : 1);
+      building.construction = {required:type.includes("stone") ? days*1.5 : days, crew:new Set(), materials};
       this.projects.add(building);
     }
     this.buildings.push(building);
     if(isHarbourStructure(type))this.#refreshHarbour();
     this.dispatchEvent(new CustomEvent("footprintchange",{detail:building}));this.select(building);return building;
   }
+  // A renovation shares the builders' queue but leaves the occupied house
+  // in the village. Neither its garden nor its entrance changes identity.
+  upgradeHouse(site) {
+    const target=BUILDINGS[site?.type]?.upgradeTo;
+    if (!target || site.npcTown || site.construction || site.upgrade || !this.buildings.includes(site)) return false;
+    const {width,height}=BUILDINGS[target];
+    site.upgrade={target,required:(2+width*height*.45)*(target.endsWith("-stone")?1.5:1),
+      crew:new Set(),materials:cottageMaterials(target,true)};
+    site.completion=0;
+    this.projects.add(site);
+    this.dispatchEvent(new CustomEvent("upgradechange",{detail:site}));
+    this.dispatchEvent(new Event("appearancechange"));
+    return true;
+  }
+  cancelUpgrade(site) {
+    if (!site?.upgrade?.materials || !this.projects.has(site)) return false;
+    this.#release(site);
+    delete site.upgrade;
+    site.completion=100;
+    this.dispatchEvent(new CustomEvent("upgradechange",{detail:site}));
+    this.dispatchEvent(new Event("appearancechange"));
+    return true;
+  }
   applyWork(site,days) {
     if (!this.projects.has(site) || !(days>0)) return;
+    const job=site.upgrade??site.construction;
+    if (job.materials) return;
     const phase = constructionPhase(site);
     const visualStage = constructionVisualStage(site);
-    site.completion += 100*days/site.construction.required;
+    site.completion += 100*days/job.required;
     if (site.completion >= 100-1e-8) {
       site.completion = 100;
       this.#release(site);
-      site.construction = null;
       site.builtAt = this.tick;
+      if (site.upgrade) {
+        site.type=job.target;
+        delete site.upgrade;
+        this.fieldManager.population?.forSite(site)?.refresh();
+        this.dispatchEvent(new CustomEvent("upgradechange",{detail:site}));
+        this.dispatchEvent(new Event("appearancechange"));
+        return;
+      }
+      site.construction = null;
       if (isHarbourStructure(site.type)) this.#refreshHarbour();
       this.dispatchEvent(new CustomEvent("completed",{detail:site}));
     }
@@ -538,7 +567,7 @@ export class BuildingManager extends EventTarget {
   }
   #release(site) {
     if (!this.projects.delete(site)) return;
-    for (const task of site.construction.crew) task.cancel();
+    for (const task of (site.upgrade??site.construction).crew) task.cancel();
   }
   setStallCanopy(building, canopy) {
     if (building?.construction || building?.type !== "market-stall" || !this.buildings.includes(building) || !Object.hasOwn(STALL_CANOPIES, canopy)) return false;
