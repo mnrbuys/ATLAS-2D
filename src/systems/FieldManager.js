@@ -372,7 +372,7 @@ export class FieldManager extends EventTarget {
 // Each new side snaps to the grid or to 45°. Double-click, click the first
 // corner or press Enter to close the plot; a closing side at another angle
 // gets one bend. Right-click or Backspace removes the last corner.
-export function bindFieldTool(map, camera, manager, {button, cancel, save, redraw, status, focus}) {
+export function bindFieldTool(map, camera, manager, {plotButtons, cancel, save, redraw, status, focus}) {
   const canvas = document.createElement("canvas");
   canvas.className = "field-preview";
   canvas.setAttribute("aria-hidden","true");
@@ -386,52 +386,28 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   // The house a garden is being laid out for.
   let house = null;
 
-  button.setAttribute("aria-label","Fields, orchards, pastures and forestry");
-  button.title = "Fields, orchards, pastures and forestry";
-  button.setAttribute("aria-haspopup","dialog");
-  button.setAttribute("aria-controls","assign-field");
-  const chooser = document.createElement("dialog");
-  chooser.id = "assign-field";
-  chooser.className = "build-paper";
-  chooser.setAttribute("aria-labelledby","assign-field-title");
-  const heading = document.createElement("h2");
-  heading.id = "assign-field-title";
-  heading.textContent = "Designate a plot";
-  const choices = document.createElement("div");
-  choices.className = "build-actions";
-  choices.style.flexWrap = "wrap";
-  chooser.append(heading,choices);
-  for (const [type,text] of [[null,"Field"],[ORCHARD,"Orchard"],["pasture","Pasture"],[WOODLOT,"Forestry"]]) {
-    const option = document.createElement("button");
-    option.type = "button";
-    option.textContent = text;
-    option.addEventListener("click", event => {
-      chooser.close();
-      pastureType = type;
-      house = null;
-      manager.select(null);
-      focus();
-      setMode(true, "", event.detail ? [event.clientX,event.clientY] : null);
-    });
-    choices.append(option);
-  }
-  const dismiss = document.createElement("button");
-  dismiss.type = "button";
-  dismiss.textContent = "Cancel";
-  dismiss.addEventListener("click", () => chooser.close());
-  choices.append(dismiss);
-  document.body.append(chooser);
-  // The building inspector asks for a garden through this event, so the
-  // two tools stay independent of each other.
-  window.addEventListener("atlas:plant-forest",()=>{
-    if(chooser.open)chooser.close();
-    if(placing)setMode(false);
-    focus();
-    house=null;
-    pastureType=WOODLOT;
+  const buttons = new Map(Array.from(plotButtons, button =>
+    [button.dataset.plot === "field" ? null : button.dataset.plot, button]));
+  function startPlot(type) {
+    if (placing) setMode(false);
+    house = null;
+    pastureType = type;
     manager.select(null);
+    focus();
     setMode(true);
-  });
+  }
+  for (const [type,button] of buttons) {
+    button.addEventListener("click", () => {
+      if (placing && pastureType === type) setMode(false);
+      else startPlot(type);
+    });
+  }
+  function cancelPlacement() {
+    const button = buttons.get(pastureType) ?? buttons.get(null);
+    setMode(false);
+    button.focus();
+  }
+  window.addEventListener("atlas:plant-forest", () => startPlot(WOODLOT));
   window.addEventListener("atlas:plant-garden", ({detail}) => tool.garden(detail));
 
   const IDLE = `Drag for a rectangle, or click corners for any shape. Sides run straight or at 45°.`;
@@ -520,7 +496,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     }
     dirty = true;
   }
-  function setMode(active, message = "", start = null) {
+  function setMode(active, message = "") {
     placing = active;
     if (!active && editing) {
       manager.select(editing);
@@ -533,12 +509,12 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     save.hidden = redraw.hidden = !editing;
     if (!active && pointer && map.hasPointerCapture(pointer.id)) map.releasePointerCapture(pointer.id);
     pointer = null;
-    lastPosition = active ? start ?? [camera.width/2,camera.height/2] : null;
+    lastPosition = active ? [camera.width/2,camera.height/2] : null;
     hover = lastPosition && gridPointAt(...lastPosition);
     vertices = []; dragStart = null; dragging = false;
     preview = null; previewKey = ""; flashUntil = 0; invalid = "";
     dirty = true;
-    button.setAttribute("aria-pressed", String(active));
+    for (const [type,button] of buttons) button.setAttribute("aria-pressed", String(active && type===pastureType));
     cancel.hidden = !active;
     map.classList.toggle("placing-field",active);
     map.classList.toggle("field-corner-set",false);
@@ -589,17 +565,12 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     save.disabled = true;
   });
 
-  button.addEventListener("click", () => {
-    if (placing) return setMode(false);
-    if (!chooser.open) chooser.showModal();
-  });
-  cancel.addEventListener("click", () => { setMode(false); button.focus(); });
+  cancel.addEventListener("click", cancelPlacement);
   manager.addEventListener("selection", () => { dirty = true; });
 
   window.addEventListener("keydown", event => {
-    if (chooser.open) return;
     if (event.key === "Escape") {
-      if (placing) { setMode(false); button.focus(); } else manager.select(null);
+      if (placing) cancelPlacement(); else manager.select(null);
       return;
     }
     if (!placing || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
@@ -774,7 +745,6 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     // Lay out a garden plot against a house, using the same drag/corner tool.
     garden(target) {
       if (!target) return;
-      if (chooser.open) chooser.close();
       if (placing) setMode(false);
       focus();
       pastureType = GARDEN;
@@ -782,7 +752,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
       manager.select(null);
       setMode(true);
     },
-    cancel() { if (chooser.open) chooser.close(); if (placing) setMode(false); },
+    cancel() { if (placing) setMode(false); },
     selectAt(x,y) {
       if (placing) return;
       const [u,v] = unproject(...camera.worldAt(x,y));
