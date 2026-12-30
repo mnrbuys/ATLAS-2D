@@ -1,6 +1,7 @@
 // Only finished goods count towards village targets. A load remains in its
 // source buffer until handover, so moving it into storage never counts twice.
-export const isStore = site => site.type === "small-storehouse" || site.type === "storehouse";
+export const isHarbourWarehouse = site => site?.type === "small-harbour-warehouse" || site?.type === "harbour-warehouse";
+export const isStore = site => isHarbourWarehouse(site) || site.type === "small-storehouse" || site.type === "storehouse";
 export const priorities = ["Low", "Normal", "High"];
 export const targets = [12, 24, 60, 120];
 export const stockTotal = buffer => Object.values(buffer).reduce((sum,n)=>sum+n,0);

@@ -1,7 +1,7 @@
 import { createShippingPanel } from "./ShippingPanel.js";
 import { isHarbourStructure } from "../systems/harbour.js";
 import { createSupplyPanel } from "./SupplyPanel.js";
-import { isStore } from "../systems/ResourceEconomy.js";
+import { isHarbourWarehouse, isStore } from "../systems/ResourceEconomy.js";
 import { constructionStages, waitingReason, WORKSHOP } from "../systems/Construction.js";
 import { fullName, centre } from "../systems/Villagers.js";
 import { isResting } from "../systems/FarmWork.js";
@@ -108,6 +108,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
       updateConstruction();
       return;
     }
+    if (isHarbourWarehouse(selected)) shipping(selected);
     if (isHarbourStructure(selected.type)) {
       el("terrain").textContent = productionStatus(selected);
       return shipping(selected);
@@ -147,7 +148,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     el("buffers").hidden = farm || (home && !Object.keys(output).length);
     el("input").closest("section").hidden = store || grain || home || barn;
     el("output").closest("section").hidden = tavern;
-    el("output-label").textContent = store ? "Stored goods" : grain ? "Stored crops" : home ? "Household stores" : "Outputs";
+    el("output-label").textContent = isHarbourWarehouse(selected) ? "Shipping cargo" : store ? "Stored goods" : grain ? "Stored crops" : home ? "Household stores" : "Outputs";
     el("production-title").textContent = store ? "Storage" : farm ? "Assigned fields" : barn ? "Husbandry" : tavern ? "Ale cellar" : grain ? "Storage" : home ? "Household" : "Production";
     el("recipe").hidden = store || farm || grain || home || tavern;
     el("state").textContent = recipe && !limited && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
@@ -182,7 +183,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     productionButton.hidden = true;
     const stall = !selected?.npcTown && !building && selected?.type === "market-stall";
     el("canopy").hidden = !stall;
-    el("shipping").hidden = !selected || !!selected.npcTown || building || !isHarbourStructure(selected.type);
+    el("shipping").hidden = !selected || !!selected.npcTown || building || !(isHarbourStructure(selected.type) || isHarbourWarehouse(selected));
     el("production").hidden = isHarbourStructure(selected?.type) || !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
     syncGardenButton();
     if (!selected) return;

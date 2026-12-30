@@ -45,6 +45,7 @@ const TRADES = {
   "hunters-lodge":"Hunter", fishery:"Fisher", "fish-pond":"Fisher", saltern:"Salter", "salt-house":"Salt maker",
   smokehouse:"Fish smoker", "surface-mine":"Miner", "deep-mine":"Miner", quarry:"Quarryman", "clay-pit":"Clay digger", mason:"Mason",
   "potters-workshop":"Potter", bloomery:"Smelter", blacksmith:"Blacksmith",
+  "small-harbour-warehouse":"Dockworker", "harbour-warehouse":"Dockworker",
   "small-storehouse":"Storekeeper", storehouse:"Storekeeper", "trade-house":"Merchant", "market-stall":"Trader",
 };
 const names = {

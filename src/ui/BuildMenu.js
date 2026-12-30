@@ -98,6 +98,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       description.textContent = occupancy === undefined
         ? entry.width + " × " + entry.height + " cell" + (entry.width * entry.height === 1 ? "" : "s")
           + (entry.workerCapacity ? ` · ${entry.workerCapacity} worker${entry.workerCapacity === 1 ? "" : "s"}` : "")
+          + (entry.category === "harbour" && entry.role === "Storage" ? " · " + entry.capacity + " units" : "")
           + (entry.seats ? ` · ${entry.seats} pupils` : "")
           + (entry.constraint ? " · " + placementHint(entry.id) : "")
         : `Houses ${occupancy} people`;

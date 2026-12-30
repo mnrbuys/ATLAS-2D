@@ -6,7 +6,7 @@ import { constructionVisualStage } from "../render/architecture.js";
 import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js";
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
-import { stockRoom } from "./ResourceEconomy.js";
+import { isHarbourWarehouse, stockRoom } from "./ResourceEconomy.js";
 import { advanceProduction } from "./production.js";
 import { supplyWorkshops, wanted } from "./Haulage.js";
 
@@ -81,10 +81,12 @@ const catalog = [
   // 2 × 4 jetty with a berth along each side. Both sit square to the grid.
   ["timber-quay","Timber Quay","harbour",1,1,"waterfront","Harbour","waterfront"],
   ["wooden-jetty","Wooden Jetty","harbour",2,4,"waterfront","Harbour","waterfront"],
+  ["small-harbour-warehouse","Small Harbour Warehouse","harbour",5,6,"barn","Storage"],
+  ["harbour-warehouse","Large Harbour Warehouse","harbour",8,8,"barn","Storage"],
 ];
 const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse","small-farmhouse":"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
 // Storage capacity where it differs from the role default.
-const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120};
+const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120,"small-harbour-warehouse":80,"harbour-warehouse":240};
 // Goods a service building keeps on hand. The innkeeper fetches ale from
 // the brew house or a store and keeps up to two barrels' worth of five.
 const STOCKS={tavern:{Ale:5}};
@@ -100,7 +102,7 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   seats:id==="school"?8:0,
   // Waterfront works are infrastructure: nobody is employed on a bare quay.
   // A barn keeps one herdsman.
-  workerCapacity:role==="Housing"||role==="Harbour"?0:id==="builders-workshop"?3:id==="barn"?1:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
+  workerCapacity:role==="Housing"||role==="Harbour"?0:(id==="builders-workshop"||id==="harbour-warehouse")?3:id==="barn"?1:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
   // Quays and jetties tile the grid, so they only turn in 90° steps.
   squareOnly:constraint==="waterfront",
 }])));
@@ -265,6 +267,7 @@ export function productionStatus(building, sources=[]){
     return building.type===QUAY?"Open · Line up three quays beside open water to form a berth":"Open · No clear water alongside for a berth";
   }
   const {recipe,capacity}=BUILDINGS[building.type];
+  if(isHarbourWarehouse(building))return "Shipping cargo · "+total(building.inventory.output)+" / "+capacity;
   if(!recipe)return "No production recipe";
   if(building.productionPaused)return "Paused · "+Math.floor(building.progress/recipe.days*100)+"%";
   if(!building.workRate)return "Waiting for workers";
@@ -283,7 +286,9 @@ const HINTS={water:"Needs a footprint edge at the waterline.",rock:"Needs mounta
   "wooden-jetty":"Runs from the bank or a quay out over the water, with a berth along each side.",
   saltern:"Needs a footprint edge on the coast or an estuary.",
   "clay-pit":"Needs a footprint edge on a river or lake bank."};
-export function placementHint(type){return HINTS[type]??HINTS[BUILDINGS[type].constraint]??"Needs clear, dry land.";}
+export function placementHint(type){
+  if(isHarbourWarehouse({type}))return "Build on dry land near a quay or jetty. Holds "+BUILDINGS[type].capacity+" units for shipping.";
+  return HINTS[type]??HINTS[BUILDINGS[type].constraint]??"Needs clear, dry land.";}
 export class BuildingManager extends EventTarget {
   buildings=buildings;projects=new Set();selected=null;berths=[];#nextId=1;#occupiedCell=null;#waterAccess=null;#waterProbe=null;
   constructor(terrain,fieldManager,tick=0){super();this.terrain=terrain;this.fieldManager=fieldManager;this.tick=tick;}
