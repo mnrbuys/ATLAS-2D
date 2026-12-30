@@ -437,6 +437,34 @@ const SPECS={
   },
   // Logging camp: a turf-roofed woodcutters' hut, felled timber stacked by
   // length, stumps with axes, a sawhorse and a brushwood heap.
+  forester:{
+    gravelPatches:[[.48,.63,.15,.25],[.77,.48,.14,.14]],
+    build(k,add){
+      const R=[.12,.07,.82,.5];
+      castShadow(k.c,k.quad(...R),6);
+      add(.47,.28,()=>hall(k,{rect:R,h:4.7,rise:4.2,alongT:true,upper:'studs',roof:'shingles',
+        openings:(i,p,lit)=>{if(i===2)doorAt(k,p,.5,1,3.3);else win(k,p,.48,2.1,lit);}}));
+      // Low nursery frames flank a central path to the lodge.
+      for(const s of [.1,.65]){
+        add(s+.12,.74,()=>{
+          const bed=k.quad(s,.56,s+.25,.93);
+          poly(k.c,bed,k.frozen?'#ccd5ce':'#59432d');
+          for(let i=0;i<4;i++)line(k.c,bed[i],bed[(i+1)%4],TIMBER,.35);
+        });
+        for(let i=0;i<2;i++)for(let j=0;j<4;j++){
+          const x=s+.065+i*.12,y=.61+j*.09;
+          add(x,y,()=>{
+            const p=k.point(x,y),h=1.1+hash(k.seed,i,j)*1.35;
+            line(k.c,p,up(p,h),'#593f28',.17);
+            oval(k.c,up(p,h),.6,.78,'#34492d');
+            oval(k.c,up(p,h+.25),.46,.5,k.frozen?'#c9d7ca':'#8ba354');
+          });
+        }
+      }
+      add(.9,.5,()=>barrel(k.c,k.point(.9,.5)));
+      add(.08,.41,()=>stump(k.c,k.point(.08,.41),true));
+    },
+  },
   'logging-camp':{
     gravelPatches:[[.29,.50,.20,.19],[.66,.39,.26,.13],[.67,.73,.24,.16],[.28,.78,.14,.12],[.83,.90,.10,.08]],
     build(k,add){

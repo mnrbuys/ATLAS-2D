@@ -17,7 +17,7 @@ const styles = {
 };
 const GROUPS = {
   farmer:["farmhouse","small-farmhouse"],
-  herder:["barn","cow-pasture","sheep-pasture","hunters-lodge","logging-camp"],
+  herder:["barn","cow-pasture","sheep-pasture","hunters-lodge","forester","logging-camp"],
   artisan:["builders-workshop","carpenters-workshop","joiners-workshop","woodworker","sawyer-yard","firewood-yard","blacksmith","bloomery","mason","potters-workshop","tannery","quarry","surface-mine","deep-mine","clay-pit","charcoal-burner"],
   food:["bakery","water-mill","windmill","brew-house","malthouse","dairy","butcher","smokehouse","salt-house"],
   fisher:["fishery","fish-pond","saltern"],
@@ -33,6 +33,8 @@ export function villagerClothing(person) {
 const WORK_ACTIONS=new Set(["Plowing","Sowing","Harvesting","Hammering","Slaughtering","Digging","GardenSowing","Weeding","Watering","Picking"]);
 export function walkerAction(task, gardenAction=null) {
   if (!task) return WORK_ACTIONS.has(gardenAction)?gardenAction:null;
+  if(task.action==="Planting")return "Digging";
+  if(task.action==="Felling")return "Felling";
   if(task.slaughter && task.carrying)return "Carcass";
   // Haulage carries named goods, not just the generic Carrying action.
   if(task.action==="Carrying"||task.action?.startsWith("Carrying "))return "Carrying";
@@ -90,7 +92,7 @@ export function paintPeasant(female,colour,frame=-1,lod=3,action=null,style="vil
   }
   leg(-1,false);leg(1,true);
   const lean=action==="Harvesting"?.34+.47*swing:action==="Plowing"?.23+.14*swing:
-    action==="Hammering"?-.09+.42*swing:["Digging","Weeding","Picking"].includes(action)?.22+.3*swing:
+    (action==="Hammering"||action==="Felling")?-.09+.42*swing:["Digging","Weeding","Picking"].includes(action)?.22+.3*swing:
     action==="Slaughtering"?.25+.22*swing:carrying?-.10:0;
   const bob=working?0:Math.abs(step)*.75;
   const at=([x,y])=>[16+(x-16)*Math.cos(lean)-(y-29)*Math.sin(lean),29+(x-16)*Math.sin(lean)+(y-29)*Math.cos(lean)+bob];
@@ -109,7 +111,7 @@ export function paintPeasant(female,colour,frame=-1,lod=3,action=null,style="vil
   let hand=[17-step*5.2,26- Math.max(0,-step)*1.5+bob],farHand=[10+step*4,26+bob];
   if(working||carrying||action==="CartPull"){
     if(action==="CartPull"){hand=[9,27+bob];farHand=[13,27+bob];}
-    else if(action==="Hammering"){hand=[25+8*swing,15+11*swing];farHand=[21,28];}
+    else if(action==="Hammering"||action==="Felling"){hand=[25+8*swing,15+11*swing];farHand=[21,28];}
     else if(action==="Plowing"){hand=[29+3*swing,24];farHand=[26+3*swing,23];}
     else if(action==="Sowing"||action==="GardenSowing"){hand=[24+15*swing,27-12*swing];farHand=[21,29];}
     else if(action==="Harvesting"){hand=[25+10*swing,24+10*swing];farHand=[25+6*swing,33];}
@@ -168,10 +170,17 @@ export function paintPeasant(female,colour,frame=-1,lod=3,action=null,style="vil
   // Tools are attached to the moving hands; all are kept inside the wide
   // action canvas, with both legs and the ground-shadow anchor unchanged.
   const tool=(a,b,w=2)=>{stroke(c,"#543a27",w+1,a,b);stroke(c,"#ae8956",w,a,b);};
-  if(action==="Hammering"){
+  if(action==="Hammering"||action==="Felling"){
     const angle=-.95+2.15*swing,tip=[hand[0]+Math.sin(angle)*12,hand[1]-Math.cos(angle)*12];
     tool(hand,tip,1.7);c.save();c.translate(...tip);c.rotate(angle);
-    polygon(c,"#73746b",[[-5,-2.5],[5,-2.5],[5,2.5],[-5,2.5]],INK,.65);stroke(c,"#c2c6b7",.7,[-4,-1.75],[4,-1.75]);c.restore();
+    if(action==="Felling"){
+      polygon(c,"#72756d",[[-2,-2],[1,-2],[6,-5],[7,4],[1,2],[-2,2]],INK,.65);
+      stroke(c,"#d1d4cb",1,[6,-5],[7,4]);
+    }else{
+      polygon(c,"#73746b",[[-5,-2.5],[5,-2.5],[5,2.5],[-5,2.5]],INK,.65);
+      stroke(c,"#c2c6b7",.7,[-4,-1.75],[4,-1.75]);
+    }
+    c.restore();
   }else if(action==="Plowing"){
     const foot=[hand[0]+11,42];tool(hand,foot);tool(farHand,[foot[0]-1,39],1.6);
     tool([foot[0]-7,35],[foot[0]+13,39],1.8);

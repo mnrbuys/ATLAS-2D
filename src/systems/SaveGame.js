@@ -39,7 +39,7 @@ const PERSON_FIELDS = ["id","key","gender","age","name","surname","family","stat
   "lifespan","education","hunger","morale","service","lastPractice","coldDays","entertainment"];
 // Gardens also keep their care, part-grown produce and running harvest count.
 // Pastures keep their herd (birth days) and the due days of expected young.
-const FIELD_STATE = ["name","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
+const FIELD_STATE = ["name","trees","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
   "stock","care","harvested","herd","pregnancies","grass","hay","supplementFeed","autoRotate","allowSlaughter","starved","hungry","lastDelivery"];
 
 function saveVillage(village, ref) {

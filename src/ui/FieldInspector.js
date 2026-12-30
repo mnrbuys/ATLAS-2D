@@ -1,3 +1,4 @@
+import { WOODLOT, woodlotSummary } from "../systems/Forestry.js";
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent } from "../systems/FieldManager.js";
 import { isResting, RECOVERY_TARGET } from "../systems/FarmWork.js";
 import { GARDEN, gardenStatus } from "../systems/Gardens.js";
@@ -8,6 +9,7 @@ import { fieldArea, fieldCells } from "../systems/field-shape.js";
 import { project, unproject } from "../world/grid.js";
 
 const pastureName = field => field.pastureType === "pasture" ? "Pasture" : PASTURE_TYPES[field.pastureType] ? PASTURE_TYPES[field.pastureType] + " pasture" : null;
+const isForest = field => field?.pastureType === WOODLOT;
 const isGarden = field => field?.pastureType === GARDEN;
 const GARDEN_SEASON = "Vegetables · Plant Mar–Apr · Harvest Jul–Oct";
 
@@ -31,7 +33,7 @@ function farmingOpen() {
   if (document.getElementById("assign-field")?.open) return true;
   const drawer = document.getElementById("build-drawer");
   return Boolean(drawer && !drawer.hidden
-    && document.querySelector('#build-tab-food[aria-selected="true"], #build-tab-livestock[aria-selected="true"]'));
+    && document.querySelector('#build-tab-wood[aria-selected="true"], #build-tab-food[aria-selected="true"], #build-tab-livestock[aria-selected="true"]'));
 }
 
 export function createFieldInspector(panel, manager, signs, fieldTool) {
@@ -78,9 +80,9 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     messages.textContent = "";
     previous = "";
     if (!current) return;
-    const garden = isGarden(current);
-    const pasture = Boolean(current.pastureType) && !garden;
-    const kind = garden ? "Garden" : pasture ? "Pasture" : "Field";
+    const garden = isGarden(current), forest = isForest(current);
+    const pasture = Boolean(current.pastureType) && !garden && !forest;
+    const kind = forest ? "Forestry" : garden ? "Garden" : pasture ? "Pasture" : "Field";
     const npc = Boolean(current.npcTown);
     heading.textContent = npc ? kind+" · "+current.npcTown : kind + " Inspector";
     panel.setAttribute("aria-label",heading.textContent);
@@ -93,14 +95,14 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     name.value = current.name;
     crop.value = current.pastureType ?? current.crop;
     // Gardens grow a mix of vegetables chosen by the household.
-    crop.hidden = cropLabel.hidden = garden;
-    autoFallow.parentElement.hidden = edit.hidden = pasture || garden || npc;
+    crop.hidden = cropLabel.hidden = garden || forest;
+    autoFallow.parentElement.hidden = edit.hidden = pasture || forest || garden || npc;
     autoFallow.checked = !!current.autoFallow;
-    replow.hidden = pasture || garden || npc;
-    bar.hidden = pasture || garden || npc;
-    fertility.parentElement.hidden = pasture || garden || npc;
+    replow.hidden = pasture || forest || garden || npc;
+    bar.hidden = pasture || forest || garden || npc;
+    fertility.parentElement.hidden = pasture || forest || garden || npc;
     stage.parentElement.hidden = pasture;
-    farm.parentElement.hidden = pasture || garden || npc;
+    farm.parentElement.hidden = pasture || forest || garden || npc;
     // Pastures (including town pastures) report their herd here.
     work.hidden = npc && !pasture;
     crop.disabled = npc;
@@ -227,7 +229,7 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     if(event.key==="Enter") { event.preventDefault(); name.blur(); }
   });
   crop.addEventListener("change", () => {
-    if (!current || isGarden(current)) return;
+    if (!current || isGarden(current) || isForest(current)) return;
     if (current.pastureType) {
       if (manager.assignPasture(current,crop.value)) {
         const kind = livestockOf(current), count = current.herd?.length ?? 0;
@@ -261,7 +263,27 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
 
   return {
     update(camera, lod) {
-      if (isGarden(current)) {
+      if (isForest(current)) {
+        const {vacant,growing,mature,felled,next}=woodlotSummary(current,manager.tick);
+        const village=manager.population?.near((current.u0+current.u1)/2,(current.v0+current.v1)/2);
+        const staffed=type=>village?.sites.some(s=>s.type===type&&!s.construction&&s.workerCount&&!s.productionPaused);
+        const schedule=[...new Set(current.trees.map(t=>t.species+" · "+t.days+" days"))].join(" / ");
+        const info=[vacant+" open",growing+" growing",mature+" mature",felled+" felled"];
+        const help=[];
+        if (!village) help.push("No settlement within reach.");
+        else {
+          if (vacant&&!staffed("forester")) help.push("Build and staff a Forester’s Lodge to plant.");
+          if (growing) help.push("Next tree matures in "+next+" days.");
+          if ((mature||felled)&&!staffed("logging-camp")) help.push("Staff a Logging Camp to collect timber.");
+        }
+        const snapshot=[schedule,...info,...help].join("/");
+        if (snapshot!==previous) {
+          stage.textContent=mature+" / "+current.trees.length+" mature";
+          season.textContent="Time to maturity · "+schedule;
+          work.textContent=info.join(" · ")+". "+help.join(" ");
+          previous=snapshot;
+        }
+      } else if (isGarden(current)) {
         const status = gardenStatus(current,manager.tick,manager.population);
         const snapshot = [status.phase,status.text,current.harvested ?? 0].join("/");
         if (snapshot !== previous) {
@@ -339,7 +361,10 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
         }
         marker.hidden=false;
         let text;
-        if (isGarden(field)) {
+        if (isForest(field)) {
+          const {mature}=woodlotSummary(field,manager.tick);
+          text=(lod===0?field.name:"Forestry")+" · "+mature+"/"+field.trees.length+" mature";
+        } else if (isGarden(field)) {
           const {phase} = gardenStatus(field,manager.tick,manager.population);
           text = lod === 0 ? field.name + " · " + phase : "\uD83E\uDD6C Garden · " + phase;
         } else {

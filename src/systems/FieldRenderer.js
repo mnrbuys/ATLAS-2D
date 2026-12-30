@@ -1,3 +1,5 @@
+import { WOODLOT } from "./Forestry.js";
+import { updateWoodlot } from "../render/woodlot.js";
 import { TextureBudget, TextureCache } from "../render/texture-budget.js";
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { buildings } from "./BuildingManager.js";
@@ -258,16 +260,17 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
         const [,south] = project(field.u1,field.v1);
         if (east+19<left || west-14>right || south+7<top || north-25>bottom) continue;
         wanted.add(field.id);
-        const garden = field.pastureType === GARDEN;
+        const garden = field.pastureType === GARDEN, forest = field.pastureType === WOODLOT;
         const pasture=isPasture(field.pastureType), plan=gatePlan(field);
         const phase = garden ? gardenPhase(manager.tick) : null;
-        const growth = !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
-        const wind = !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
+        const growth = !forest && !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
+        const wind = !forest && !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
         // Hedges are re-cut when a building is placed or removed beside them.
         const cuts = garden ? null : edgeCuts(field);
         const cutKey = cuts ? cuts.map(edge=>edge.map(t=>t.toFixed(4)).join(",")).join(";") : "";
         // A pasture is redrawn when an animal is born or grows a stage.
         const key = (garden ? [GARDEN,phase,frost,plan.key]
+          : forest ? [WOODLOT,season,plan.key,cutKey,buildings.length]
           : pasture ? [field.pastureType,frost,plan.key,cutKey,herdKey(field,manager.tick,lod)]
           : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key,cutKey]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};
@@ -284,15 +287,16 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
           cached = {key,pass:field.pass,view};
           entry.views.set(lod,cached);
         }
+        if (forest && updateWoodlot(pixi,cached.view,field,manager.tick,season,lod,herdCache,memory,buildings)) changed=true;
         if (pasture && updatePasture(pixi,cached.view,field,lod,frost,manager.tick,camera.reducedMotion)) changed = true;
-        if (!pasture && !garden && updateHarvest(pixi,cached.view,field,lod)) changed = true;
+        if (!forest && !pasture && !garden && updateHarvest(pixi,cached.view,field,lod)) changed = true;
         if (cached.view.paintWork?.()) {
           cached.view.texture.source.update();
           changed = true;
         }
         if (entry.shown !== cached.view) {
           if (entry.shown) detach(entry.shown);
-          if(pasture)for(const [otherLOD,other] of entry.views){
+          if(pasture||forest)for(const [otherLOD,other] of entry.views){
             if(otherLOD!==lod){release(other.view,memory);entry.views.delete(otherLOD);}
           }
           layer.addChild(cached.view);
@@ -304,7 +308,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
           const {sprite,a,b}=piece;
           if (piece.start) indexHedge(piece);
           if (sprite.parent !== depthLayer) {depthLayer.addChild(sprite);changed = true;}
-          const depth = hedgeDepth(a,b,buildings);
+          const depth = piece.depth ?? hedgeDepth(a,b,buildings);
           if (sprite.zIndex !== depth || sprite.alpha !== alpha) changed = true;
           sprite.zIndex = depth;
           sprite.alpha = alpha;
