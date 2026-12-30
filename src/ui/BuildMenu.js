@@ -1,4 +1,4 @@
-import { cottageMaterials, materialsText } from "../systems/Housing.js";
+import { houseMaterials, housingTiers, materialsText } from "../systems/Housing.js";
 import { placementGrid } from "../render/placement-grid.js";
 import { buildingLOD } from "../systems/BuildingRenderer.js";
 import { BUILD_CATEGORIES, BUILDINGS, buildingFootprint, entranceSegment, placementHint } from "../systems/BuildingManager.js";
@@ -93,7 +93,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       if (entry.housingTier && tier!==entry.housingTier) {
         tier=entry.housingTier;
         const heading=document.createElement("h3");
-        heading.textContent=tier===1?"Tier 1 · Hovels":"Tier 2 · Cottages";
+        heading.textContent="Tier "+tier+" · "+housingTiers[tier-1].name+"s";
         list.append(heading);
       }
       const item = document.createElement("button");
@@ -109,7 +109,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
           + (entry.category === "harbour" && entry.role === "Storage" ? " · " + entry.capacity + " units" : "")
           + (entry.seats ? ` · ${entry.seats} pupils` : "")
           + ((entry.constraint || entry.id==="forester" || entry.id==="logging-camp") ? " · " + placementHint(entry.id) : "")
-        : entry.housingTier===2 ? `${occupancy} beds · ${materialsText(cottageMaterials(entry.id))}`
+        : entry.housingTier>=2 ? `${occupancy} beds · ${materialsText(houseMaterials(entry.id))}`
         : `${occupancy} beds · Can upgrade to Tier 2`;
       item.append(name, description);
       item.addEventListener("click", () => start(entry));

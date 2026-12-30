@@ -101,7 +101,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
       ...(b.type==="logging-camp"?{plotsOnly:!!b.plotsOnly}:{}),
       type: b.type, u: b.u0, v: b.v0, rotation: b.rotation, diagonal: Boolean(b.poly),
       ...(b.upgrade ? {upgrading:true} : {}),
-      ...((b.upgrade || (b.construction && BUILDINGS[b.type].housingTier===2)) && {materialsPaid:!(b.upgrade??b.construction).materials}),
+      ...((b.upgrade || (b.construction && BUILDINGS[b.type].housingTier>=2)) && {materialsPaid:!(b.upgrade??b.construction).materials}),
       completion: b.completion, required: b.construction?.required ?? null,
       ...(Number.isFinite(b.builtAt)?{builtAt:b.builtAt}:{}),
       inventory: inventories.get(b), progress: b.progress, activeDays: b.activeDays,

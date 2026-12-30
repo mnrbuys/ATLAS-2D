@@ -27,8 +27,8 @@ export function heatHouseholds(village, day) {
   let unheated = 0;
   const exposed = [];
   for (const residents of [...households.values()].sort((a,b) => cold(b)-cold(a))) {
-    // Enclosed fireplaces stretch a unit of winter fuel from two days to three.
-    const demand=base===6 && homes[residents[0].home?.type]?.tier===2 ? 4 : base;
+    const home=homes[residents[0].home?.type];
+    const demand=base===6 && home ? home.winterHeat : base;
     if (reserve < demand) {
       const source = village.sites.find(b => !b.construction && !b.npcTown && (b.inventory?.output?.[FIREWOOD] ?? 0) >= 1);
       if (source) {

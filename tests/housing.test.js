@@ -7,7 +7,7 @@ import { Villagers } from "../src/systems/Villagers.js";
 import { Calendar } from "../src/systems/Calendar.js";
 import { makeFootpaths } from "../src/systems/Footpaths.js";
 import { waitingReason } from "../src/systems/Construction.js";
-import { cottageMaterials, materialPlan } from "../src/systems/Housing.js";
+import { houseMaterials, materialPlan } from "../src/systems/Housing.js";
 import { heatHouseholds } from "../src/systems/heating.js";
 import { serializeGame, applyGame } from "../src/systems/SaveGame.js";
 
@@ -53,7 +53,7 @@ function reload(game){
   return copy;
 }
 
-test("each timber and stone hovel upgrades on its original footprint in all eight orientations",()=>{
+test("each timber and stone house upgrades twice on its original footprint in all eight orientations",()=>{
   const hovels=Object.values(BUILDINGS).filter(b=>b.housingTier===1);
   assert.equal(hovels.length,6);
   assert.equal(new Set(hovels.map(b=>b.upgradeTo)).size,6);
@@ -63,12 +63,20 @@ test("each timber and stone hovel upgrades on its original footprint in all eigh
     assert.equal(next.beds,base.beds+2);
     assert.equal(next.workerCapacity,0);
     assert.equal(next.id.endsWith("-stone"),base.id.endsWith("-stone"));
-    assert.equal(cottageMaterials(next.id).Planks-cottageMaterials(next.id,true).Planks,3);
+    assert.equal(houseMaterials(next.id).Planks-houseMaterials(next.id,true).Planks,3);
+    const final=BUILDINGS[next.upgradeTo];
+    assert.equal(final.housingTier,3);
+    assert.equal(final.beds,base.beds+4);
+    assert.equal(final.workerCapacity,0);
+    assert.equal(final.id.endsWith("-stone"),base.id.endsWith("-stone"));
+    assert.equal(final.upgradeTo,null);
     for(const diagonal of [true,false])for(let rotation=0;rotation<4;rotation++){
       const rect=type=>buildingFootprint(type,7,8,rotation,diagonal);
       const entrance=type=>entranceEdge({...rect(type),type,rotation});
       assert.deepEqual(rect(next.id),rect(base.id));
       assert.equal(entrance(base.id),entrance(next.id));
+      assert.deepEqual(rect(final.id),rect(base.id));
+      assert.equal(entrance(base.id),entrance(final.id));
     }
   }
 });
@@ -96,8 +104,31 @@ test("upgrade retains residents, garden and inventory and opens two extra beds a
   assert.equal(garden.house,home);
   assert.equal(residents[0].home,home);
   assert.equal(village.sites.filter(b=>b===home).length,1);
-  assert.equal(buildings.upgradeHouse(home),false);
+  assert.equal(BUILDINGS[home.type].upgradeTo,"townhouse-3x3");
   assert.deepEqual(stock,{Planks:17,"Wooden Shingles":16});
+
+  stock["Cut Stone"]=2;
+  assert.ok(buildings.upgradeHouse(home));
+  run(game,2);
+  assert.match(waitingReason(game.population,home),/2 Wooden Furniture/);
+  assert.ok(buildings.cancelUpgrade(home));
+  assert.deepEqual(stock,{Planks:17,"Wooden Shingles":16,"Cut Stone":2});
+  stock["Wooden Furniture"]=2;
+  assert.ok(buildings.upgradeHouse(home));
+  run(game,4);
+  assert.ok(home.completion>0 && home.completion<100);
+  assert.equal(BUILDINGS[home.type].beds,4);
+  assert.equal(residents[0].home,home);
+  run(game,12);
+  assert.equal(home.type,"townhouse-3x3");
+  assert.equal(home.id,id);
+  assert.equal(BUILDINGS[home.type].beds,6);
+  assert.equal(residents[0].home,home);
+  assert.equal(home.inventory.output.Vegetables,7);
+  assert.equal(garden.house,home);
+  assert.equal(home.garden,garden);
+  assert.equal(buildings.upgradeHouse(home),false);
+  assert.deepEqual(stock,{Planks:11,"Wooden Shingles":10,"Cut Stone":0,"Wooden Furniture":0});
 });
 
 test("direct construction waits for a whole kit, and a queued house does not delay simpler buildings",()=>{
@@ -124,7 +155,7 @@ test("materials in transit are protected, and unstarted work can be cancelled wi
   const game=town(),{buildings,fields,village,home,store,stock}=game;
   const worker=village.residents[0];
   worker.farmTask={haul:true,source:store,item:"Planks",load:19};
-  assert.equal(materialPlan(village,cottageMaterials("cottage-3x3",true)).missing,"2 Planks");
+  assert.equal(materialPlan(village,houseMaterials("cottage-3x3",true)).missing,"2 Planks");
   worker.farmTask=null;
   fields.path=()=>[];
   assert.ok(buildings.upgradeHouse(home));
@@ -181,4 +212,46 @@ test("a cottage uses four winter heat units per household and still exposes unfu
   v.heatReserve=12;
   heatHouseholds(v,4);
   assert.equal(v.heatReserve,6);
+});
+
+test("townhouse construction and renovations resume with only one material charge",()=>{
+  for(const renovate of [false,true]){
+    let game=town();
+    const type="townhouse-4x4-stone";
+    const kit={Planks:12,"Wooden Shingles":12,"Cut Stone":10,"Wooden Furniture":4};
+    Object.assign(game.stock,kit);
+    let site;
+    if(renovate){
+      site=game.buildings.create("cottage-4x4-stone",4,5);
+      assert.ok(game.buildings.upgradeHouse(site));
+    }else{
+      site=game.buildings.place(type,4,5);
+      assert.ok(site);
+    }
+    run(game,5);
+    assert.ok(site.completion>0 && site.completion<100);
+    game=reload(game);
+    const saved=game.buildings.buildings.find(b=>b.id===site.id);
+    assert.equal((saved.upgrade??saved.construction).materials,null);
+    assert.equal(saved.completion,site.completion);
+    run(game,42);
+    assert.equal(saved.type,type);
+    assert.equal(saved.completion,100);
+    assert.ok(game.population.forSite(saved).homes.includes(saved));
+    assert.equal(BUILDINGS[saved.type].beds,8);
+    const stock=game.buildings.buildings.find(b=>b.type==="storehouse").inventory.output;
+    assert.deepEqual(stock,{Planks:renovate?4:0,"Wooden Shingles":renovate?2:0,
+      "Cut Stone":renovate?2:0,"Wooden Furniture":0});
+  }
+});
+
+test("one firewood heats a whole townhouse for four winter days",()=>{
+  const home={type:"townhouse-3x4"};
+  const residents=Array.from({length:7},()=>({home}));
+  const v={residents,sites:[],heatReserve:12,note(){}};
+  for(let day=0;day<4;day++)heatHouseholds(v,day);
+  assert.equal(v.heatReserve,0);
+  assert.ok(residents.every(p=>p.coldDays===0));
+  heatHouseholds(v,4);
+  assert.ok(residents.every(p=>p.coldDays===1));
 });

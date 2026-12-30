@@ -1,4 +1,4 @@
-import { cottageMaterials, materialsText } from "../systems/Housing.js";
+import { houseMaterials, materialsText } from "../systems/Housing.js";
 import { createShippingPanel } from "./ShippingPanel.js";
 import { isHarbourStructure } from "../systems/harbour.js";
 import { createSupplyPanel } from "./SupplyPanel.js";
@@ -83,17 +83,20 @@ export function createBuildingInspector(panel, manager, options = {}) {
     if (!show) return;
     const job=selected.upgrade??selected.construction;
     shownMaterials=job?.materials;
-    const target=def.upgradeTo;
+    // During a direct build show its own costs, not the next renovation.
+    const target=selected.construction ? null : def.upgradeTo;
+    const next=target ? BUILDINGS[target] : def;
     const canUpgrade=target && !job;
     const cancel=selected.upgrade && job.materials;
     upgradeButton.hidden=!(canUpgrade || cancel);
-    upgradeButton.textContent=cancel ? "Cancel queued upgrade" : "Upgrade to Tier 2";
-    const cottage=target?BUILDINGS[target]:def;
-    el("housing-title").textContent=target ? "Tier 2 · "+cottage.name.split(" · ")[0]+" · "+cottage.beds+" beds"
-      : "Tier 2 · "+def.beds+" beds";
-    const bill=canUpgrade ? cottageMaterials(target,true) : job?.materials;
+    upgradeButton.textContent=cancel ? "Cancel queued upgrade" : "Upgrade to Tier "+next.housingTier;
+    el("housing-title").textContent="Tier "+next.housingTier+" · "+next.name.split(" · ")[0]+" · "+next.beds+" beds";
+    const bill=canUpgrade ? houseMaterials(target,true) : job?.materials;
+    const benefit=next.housingTier===3
+      ? "Townhouses use 25% less winter firewood than cottages."
+      : "Cottages use one-third less winter firewood than hovels.";
     el("housing-info").textContent=(bill ? materialsText(bill)+". " : "")+
-      (target ? "Residents stay during upgrades. " : "")+"Cottages use one-third less firewood in winter.";
+      (target ? "Residents stay during upgrades. " : "")+benefit;
   }
   const plotButton = document.createElement("button");
   plotButton.type="button";

@@ -1,3 +1,5 @@
+import { homes } from "../systems/Housing.js";
+import { townhouseFrame, makeTownhouseSurface } from "./townhouse-art.js";
 import { cottageFrame, makeCottageSurface } from "./cottage-art.js";
 import { makeHovelSurface } from "./hovel-art.js";
 import { schoolHall, schoolOpenings } from "./school-art.js";
@@ -52,10 +54,14 @@ const plans = {
   "market-stall":[hall([.14,.16,.86,.75],3.9,1.15,{open:true})],
 };
 
+const homePainters = [makeHovelSurface, makeCottageSurface, makeTownhouseSurface];
+export const housePainter = type => homePainters[homes[type].tier-1];
+
 function parts({type,appearanceSeed:a}) {
+  if (homes[type]?.tier===3) return [townhouseFrame(type)];
   const stone = type.includes("stone");
-  if (type.startsWith("cottage-")) return [cottageFrame(type)];
-  if (type.startsWith("hovel-")) {
+  if (homes[type]?.tier===2) return [cottageFrame(type)];
+  if (homes[type]?.tier===1) {
     const small = type.startsWith("hovel-2x2");
     return [hall(small ? [.165,.08,.835,.90] : [.15,.15,.85,.85],
       small ? 4.25+a.variant*.08 : 5+a.variant*.12,
@@ -362,15 +368,16 @@ export function makeConstructionSurface(building,frozen,lod,stage) {
   const L=layout(building.type==="fishery" ? {...building,rotation:fisheryTurn(building)} : building);
   if(building.upgradeTo){
     // Keep the occupied dwelling standing under the builders' scaffold.
-    const frame=cottageFrame(building.upgradeTo);
-    const surface=stage<4 ? makeHovelSurface(building,frozen,lod)
-      : makeCottageSurface({...building,type:building.upgradeTo},frozen,lod);
+    const model=stage<4 ? building : {...building,type:building.upgradeTo};
+    const surface=housePainter(model.type)(model,frozen,lod);
+    const [frame]=parts({...building,type:building.upgradeTo});
     const g=L.quad(...frame.rect);
-    scaffold(surface.context,g,L.turn,stage<4?6:frame.h,lod);
-    if(lod<2 && stage>1) ladder(surface.context,g,L.turn,stage<4?5:frame.h);
+    const height=stage<4 ? parts(building)[0].h+1 : frame.h;
+    scaffold(surface.context,g,L.turn,height,lod);
+    if(lod<2 && stage>1) ladder(surface.context,g,L.turn,height);
     return surface;
   }
-  const roofKind=building.type.startsWith("cottage-")||(building.type.endsWith("-church")&&building.type.includes("stone"))||["school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
+  const roofKind=homes[building.type]?.tier>=2||(building.type.endsWith("-church")&&building.type.includes("stone"))||["school","malthouse","brew-house","storehouse","granary","water-mill","trade-house","bakery","windmill"].includes(building.type)?"shingles":"thatch";
   const blocks=parts(building).map(part=>({...part,roofKind,school:part===schoolHall}));
   const surface=structureSurface(buildingBounds(building),c=>{
     yard(c,L,frozen,lod);
