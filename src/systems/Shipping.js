@@ -1,5 +1,5 @@
 import { VESSELS, vesselsFor } from "./harbour.js";
-import { isStore, reservations, stockTotal } from "./ResourceEconomy.js";
+import { isHarbourWarehouse, isStore, reservations, stockTotal } from "./ResourceEconomy.js";
 import { valueOf } from "./Trade.js";
 
 // Charter one round trip at a time. The downstream fair and foreign
@@ -11,7 +11,24 @@ export const MARKETS = {
   norway: {name:"Norway", days:36, ocean:true, goods:["Planks", "Iron Bloom", "Smoked Fish"]},
 };
 
-const stores = village => village.sites.filter(s => isStore(s) && !s.construction && !s.npcTown);
+// A charter made at a warehouse uses only its own unclaimed exports.
+// At a landing, use the nearest harbour stores first, then ordinary stores.
+// Save the preferred location rather than an object or a transient site ID.
+function stores(village, origin, preferred) {
+  const sites = village.sites.filter(s => isStore(s) && !s.construction && !s.npcTown);
+  if (!origin) return sites;
+  const rank = s => {
+    if (!isHarbourWarehouse(s)) return Number.MAX_VALUE;
+    if (preferred && s.u0 === preferred[0] && s.v0 === preferred[1]) return -1;
+    return ((s.u0+s.u1)/2-origin[0])**2 + ((s.v0+s.v1)/2-origin[1])**2;
+  };
+  return sites.sort((a,b) => rank(a)-rank(b));
+}
+
+function exportSites(village, warehouse, origin) {
+  if (!warehouse) return stores(village, origin);
+  return isHarbourWarehouse(warehouse) && stores(village).includes(warehouse) ? [warehouse] : [];
+}
 const price = item => valueOf(item.toLowerCase());
 
 // Stop before either leg would require one more unit than the hold fits.
@@ -35,9 +52,9 @@ function available(village) {
   return ledger;
 }
 
-export function exportStock(village) {
+export function exportStock(village, warehouse) {
   const ledger = available(village), stock = {};
-  for (const site of stores(village)) {
+  for (const site of exportSites(village, warehouse)) {
     for (const item of Object.keys(site.inventory.output)) {
       const n = ledger.free(site, item);
       if (n) stock[item] = (stock[item] ?? 0) + n;
@@ -46,13 +63,13 @@ export function exportStock(village) {
   return stock;
 }
 
-export function quote(village, berth, {kind, destination, sell, buy, quantity}) {
+export function quote(village, berth, {kind, destination, sell, buy, quantity, warehouse}) {
   if (!berth?.ready || !berth.passage || !village.sites.some(s => s.berths?.includes(berth))) return null;
   if (village.voyages?.some(v => v.key === berth.key)) return null;
   if (!vesselsFor(berth.depth).includes(kind) || !Object.hasOwn(MARKETS, destination)) return null;
   const vessel = VESSELS[kind], market = MARKETS[destination];
   if (market.ocean && !vessel.ocean || !market.goods.includes(buy) || sell === buy) return null;
-  const n = exportStock(village)[sell];
+  const n = exportStock(village, warehouse)[sell];
   if (!Number.isInteger(n) || !Number.isInteger(quantity) || quantity < 1 || quantity > n || quantity > vessel.cargo) return null;
   const received = Math.floor(quantity * price(sell) / price(buy));
   if (received < 1 || received > vessel.cargo) return null;
@@ -65,7 +82,7 @@ export function sail(village, berth, order, day) {
   if (!deal) return false;
   let remaining = deal.sent;
   const ledger = available(village);
-  for (const site of stores(village)) {
+  for (const site of exportSites(village, order.warehouse, berth.at)) {
     const count = Math.min(remaining, ledger.free(site, deal.sell));
     if (count) site.inventory.output[deal.sell] -= count;
     remaining -= count;
@@ -73,6 +90,7 @@ export function sail(village, berth, order, day) {
   }
   const trip = {...deal, key:berth.key, edge:berth.edge, origin:berth.at, start:day,
     due:day + MARKETS[deal.destination].days, aboard:deal.received};
+  if (order.warehouse) trip.warehouse = [order.warehouse.u0,order.warehouse.v0];
   (village.voyages ??= []).push(trip);
   berth.occupant = deal.kind;
   return true;
@@ -85,7 +103,7 @@ export function unload(village, day, buildings) {
   let released = false;
   for (const trip of village.voyages) {
     if (day < trip.due) continue;
-    for (const site of stores(village)) {
+    for (const site of stores(village, trip.origin, trip.warehouse)) {
       const stock = site.inventory.output;
       const room = Math.max(0, Math.floor(buildings[site.type].capacity - stockTotal(stock)));
       const n = Math.min(trip.aboard, room);

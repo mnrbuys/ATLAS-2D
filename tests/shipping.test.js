@@ -294,3 +294,96 @@ test("moored heave moves only the cached hull, respects reduced motion and follo
   draw([village],camera,18,0,0);
   assert.equal(canvas,null);
 });
+
+function warehouse(village,u,type="small-harbour-warehouse",stock={}) {
+  const site={type,u0:u,v0:9,u1:u+BUILDINGS[type].width/8,v1:9+BUILDINGS[type].height/8,
+    inventory:{input:{},output:stock}};
+  village.sites.push(site);
+  return site;
+}
+
+test("a landing loads the nearest warehouse first and overflows imports into other stores",()=>{
+  const {village,berth,stock}=port();
+  const far=warehouse(village,5,"harbour-warehouse",{Logs:10});
+  const near=warehouse(village,1,"small-harbour-warehouse",{Logs:5});
+  assert.ok(sail(village,berth,order,0));
+  assert.equal(near.inventory.output.Logs,0);
+  assert.equal(far.inventory.output.Logs,7);
+  assert.equal(stock.Logs,100);
+  near.inventory.output.Planks=77;
+  far.inventory.output.Tools=231;
+  assert.ok(unload(village,6,BUILDINGS));
+  assert.equal(near.inventory.output.Barley,3);
+  assert.equal(far.inventory.output.Barley,2);
+  assert.equal(stock.Barley,3);
+});
+
+test("a warehouse charter respects reservations, ownership and construction and keeps its destination",()=>{
+  const {village,berth,stock}=port();
+  const near=warehouse(village,1);
+  const site=warehouse(village,4,"harbour-warehouse",{Logs:10});
+  const charter={...order,warehouse:site};
+  site.construction={};
+  assert.equal(sail(village,berth,charter,0),false);
+  delete site.construction;
+  assert.equal(sail(village,berth,{...order,warehouse:{...site}},0),false);
+  village.residents.push({farmTask:{haul:true,source:site,item:"Logs",want:3}});
+  assert.equal(sail(village,berth,charter,0),false);
+  village.residents.length=0;
+  assert.ok(sail(village,berth,charter,0));
+  assert.equal(site.inventory.output.Logs,2);
+  assert.equal(stock.Logs,100);
+  village.voyages=JSON.parse(JSON.stringify(village.voyages));
+  assert.ok(unload(village,6,BUILDINGS));
+  assert.equal(site.inventory.output.Barley,8);
+  assert.equal(near.inventory.output.Barley,undefined);
+});
+
+test("the warehouse inspector lists shared berths once and uses only local cargo",t=>{
+  class Element extends EventTarget {
+    dataset={};
+    replaceChildren(...rows){this.rows=rows;this.value=rows[0]?.value;}
+  }
+  globalThis.Option=class {constructor(label,value){Object.assign(this,{label,value});}};
+  t.after(()=>delete globalThis.Option);
+  const elements={},el=key=>elements[key]??=new Element();
+  const {village,manager,stock}=port();
+  const site=warehouse(village,1,"small-harbour-warehouse",{Logs:8});
+  manager.buildings.push(site);
+  manager.select(site);
+  const update=createShippingPanel(el,manager,manager.fieldManager.population);
+  update(site);
+  assert.equal(el("berth").rows.length,1);
+  assert.equal(el("load").max,8);
+  el("sail").dispatchEvent(new Event("click"));
+  assert.equal(site.inventory.output.Logs,0);
+  assert.equal(stock.Logs,100);
+  village.sites=village.sites.filter(s=>s!==site);
+  assert.ok(unload(village,6,BUILDINGS));
+  assert.equal(stock["Wheat Grain"],8);
+});
+
+test("a warehouse shipment and its collection setting survive a save at sea",()=>{
+  const {village,berth}=port();
+  const site=warehouse(village,6,"harbour-warehouse",{Logs:120});
+  site.collectItem="Logs";
+  assert.ok(sail(village,berth,{...overseas,warehouse:site},0));
+  const baseline={buildings:[],fields:[],sections:[],roads:new Set()};
+  const data=JSON.parse(JSON.stringify(serializeGame({
+    buildings:{buildings:village.sites},fields:{fields:[]},population:{villages:[village]},
+    roadManager:{placedRoads:[]},calendar:new Calendar({day:12}),camera:{},baseline
+  })));
+  const target=port(),buildings=target.manager,population=buildings.fieldManager.population;
+  const sites=target.village.sites.slice();
+  const create=buildings.create.bind(buildings);
+  buildings.setObstacles(()=>"");
+  buildings.create=(...args)=>sites.shift()??create(...args);
+  assert.deepEqual(applyGame(data,{buildings,fields:{select(){}},population,calendar:new Calendar(),baseline}),[]);
+  const loaded=population.villages[0].sites.at(-1);
+  assert.equal(loaded.collectItem,"Logs");
+  assert.equal(loaded.inventory.output.Logs,40);
+  buildings.advance(18);
+  buildings.advance(20);
+  assert.equal(loaded.inventory.output.Salt,80);
+  assert.equal(target.stock.Salt,undefined);
+});

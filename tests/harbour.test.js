@@ -9,9 +9,10 @@ const shore = (u, v) => v < 10 ? DEPTH.LAND : v < 10.5 ? DEPTH.SHALLOW : v < 11 
 const cell = (i, j, type = QUAY) => ({type, u0: i * C, v0: j * C, u1: (i + 1) * C, v1: (j + 1) * C});
 const J = 80; // first water row: v = 10 is cell row 80
 
-test("only the quay and jetty remain in the harbour catalogue", () => {
+test("the harbour catalogue separates quay and jetty decks from land-based warehouses", () => {
   const harbour = Object.values(BUILDINGS).filter(b => b.category === "harbour").map(b => [b.id, b.width, b.height]);
-  assert.deepEqual(harbour, [[QUAY, 1, 1], [JETTY, 2, 4]]);
+  assert.deepEqual(harbour, [[QUAY, 1, 1], [JETTY, 2, 4],
+    ["small-harbour-warehouse",5,6], ["harbour-warehouse",8,8]]);
   for (const gone of ["landing-stage", "timber-wharf", "stone-quay"]) assert.ok(!BUILDINGS[gone] && !isHarbourStructure(gone));
 });
 
@@ -120,4 +121,20 @@ test("a fishery's jetty row may stand in the water, but the rest must be on the 
   assert.equal(manager.cellReason("fishery", 5, 10), "");
   manager.setObstacles(() => "Leave roads and tracks clear.");
   assert.match(manager.validate("fishery", 5, 10 + C - 5 * C).reason, /roads/);
+});
+
+test("warehouses require dry land and provide staffed storage without creating berths",()=>{
+  const manager = new BuildingManager({index:()=>0,land:[1],channel:[0],estuary:[0]}, {fields:[]});
+  manager.buildings = [];
+  manager.setWaterProbe(shore);
+  manager.setObstacles((u,v)=>v>=10?"Under water":"");
+  for (const [type,u,capacity,workers] of [["small-harbour-warehouse",1,80,1],["harbour-warehouse",3,240,3]]) {
+    assert.match(manager.validate(type,u,10).reason,/water/);
+    const site=manager.create(type,u,9);
+    assert.ok(site && !isHarbourStructure(site.type));
+    assert.equal(BUILDINGS[type].capacity,capacity);
+    assert.equal(BUILDINGS[type].workerCapacity,workers);
+    assert.match(productionStatus(site),new RegExp("0 / "+capacity));
+  }
+  assert.equal(manager.berths.length,0);
 });

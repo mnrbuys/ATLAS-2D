@@ -1,3 +1,4 @@
+import { yardCargo, yardFloor } from './cargo-yard.js';
 import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
@@ -103,10 +104,12 @@ export function makeStorehouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building);
   const surface=structureSurface(buildingBounds(building),c=>{
     const k={c,point:L.point,quad:L.quad,turn:L.turn,frozen,lod,seed};
-    const R=[.12,.1,.88,.8],stone=3.6,h=8.6,rise=6;
+    const port=building.type==='harbour-warehouse';
+    if(port)yardFloor(k);
+    const R=port?[.16,.055,.84,.45]:[.12,.1,.88,.8],stone=3.6,h=8.6,rise=6;
     castShadow(c,k.quad(...R),h+rise*.62);
     const items=[];
-    items.push({y:k.point(.5,.45)[1],draw:()=>weatheredGabled(c,L,{rect:R,h,rise,alongT:true,material:'shingles',finish:'moss',lod,frozen,seed,
+    items.push({y:k.point(.5,port ? .25 : .45)[1],draw:()=>weatheredGabled(c,L,{rect:R,h,rise,alongT:true,material:'shingles',finish:'moss',lod,frozen,seed,
       paintUpper:(c,p,{rise,lod,seed,lit})=>{
         poly(c,[p(0,0),p(1,0),p(1,stone),p(0,stone)],lit?'#857b6b':'#625a4e');
         paintFieldstone(c,p,stone,0,seed,lit?1.08:.8,lod);
@@ -116,7 +119,7 @@ export function makeStorehouseSurface(building,frozen,lod=0,seed=0){
         const len=wallLen(p);
         if(i===2){
           // Double cart doors in a timber frame, loft door and hoist above.
-          const w=1.9/len;
+          const w=(port?2.65:1.9)/len;
           poly(c,[p(.5-w*1.12,0),p(.5+w*1.12,0),p(.5+w*1.12,4.1),p(.5-w*1.12,4.1)],'#4a3828');
           for(const side of [-1,1]){
             const a=.5+side*w*.04,b=.5+side*w;
@@ -125,7 +128,7 @@ export function makeStorehouseSurface(building,frozen,lod=0,seed=0){
               line(c,p(a,.6),p(b,3.2),'#5d4430',.28);for(const z of [.9,2.9])line(c,p(a,z),p(b,z),'#2f2a26',.2);}
           }
           windowOpening(c,p,.5,.6/len,5.2,2.2,lit,lod,'shutter');
-          const centre=k.point(.5,.45),m=p(.5,0),dx=m[0]-centre[0],dy=m[1]-centre[1],l=Math.hypot(dx,dy)||1;
+          const centre=k.point(.5,port ? .25 : .45),m=p(.5,0),dx=m[0]-centre[0],dy=m[1]-centre[1],l=Math.hypot(dx,dy)||1;
           const root=p(.5,h+1.2),tip=[root[0]+dx/l*2,root[1]+dy/l*2];
           line(c,root,tip,'#5b4331',.5);
           if(lod<2){line(c,tip,[tip[0],tip[1]+3],'#c9b085',.12);oval(c,[tip[0],tip[1]+3.2],.4,.32,'#b49a70');}
@@ -136,7 +139,8 @@ export function makeStorehouseSurface(building,frozen,lod=0,seed=0){
         }
       }})});
     for(const [n,d] of [0,.04,.08].entries())oval(c,k.point(.5,.86+d),1.9-n*.3,.62,'#7c5c4470');
-    yard(k,[[.06,.9],[.85,.92],[.94,.4],[.05,.3],[.3,.95]],items);
+    if(port)yardCargo(k,items,building.cargo??'',true,cratePile);
+    else yard(k,[[.06,.9],[.85,.92],[.94,.4],[.05,.3],[.3,.95]],items);
     items.sort((a,b)=>a.y-b.y).forEach(item=>item.draw());
   },[4,2,1][lod]??1);
   return {...surface,effects:{}};
@@ -149,7 +153,9 @@ export function makeSmallStorehouseSurface(building,frozen,lod=0,seed=0){
   const L=layout(building);
   const surface=structureSurface(buildingBounds(building),c=>{
     const k={c,point:L.point,quad:L.quad,turn:L.turn,frozen,lod,seed};
-    const R=[.16,.14,.84,.76],lift=.9,h=4.2,rise=3.6;
+    const port=building.type==='small-harbour-warehouse';
+    if(port)yardFloor(k);
+    const R=port?[.16,.055,.84,.45]:[.16,.14,.84,.76],lift=.9,h=4.2,rise=3.6;
     castShadow(c,k.quad(...R),h+rise*.6);
     // Padstones under the corners and mid-points.
     const pads=[];for(const s of [R[0],.5,R[2]])for(const t of [R[1],(R[1]+R[3])/2,R[3]])pads.push(k.point(s,t));
@@ -157,7 +163,7 @@ export function makeSmallStorehouseSurface(building,frozen,lod=0,seed=0){
     const items=[];
     // The model is lifted onto the padstones by drawing it at a raised base.
     const raised={...L,quad:(...r)=>L.quad(...r).map(p=>up(p,lift)),point:(s,t)=>up(L.point(s,t),lift)};
-    items.push({y:k.point(.5,.45)[1],draw:()=>gabled(c,raised,{rect:R,h,rise,alongT:true,roof:'thatch',lod,frozen,seed,
+    items.push({y:k.point(.5,port ? .25 : .45)[1],draw:()=>gabled(c,raised,{rect:R,h,rise,alongT:true,roof:'thatch',lod,frozen,seed,
       paintUpper:(c,p,{rise,lod,seed,lit})=>{
         roughWall(c,p,{base:0,h,rise,lod,seed:seed+70,lit});
         for(const s of [.02,.98])line(c,p(s,0),p(s,h),BEAM,.45);
@@ -166,14 +172,15 @@ export function makeSmallStorehouseSurface(building,frozen,lod=0,seed=0){
       openings:(i,p,lit)=>{
         const len=wallLen(p);
         if(i===2){
-          door(c,p,.5,.85/len,3.1,lod);
+          door(c,p,.5,(port?1.65:.85)/len,3.1,lod);
           // Single stone step up to the raised floor.
           const a=up(p(.5-1/len,0),-lift),b=up(p(.5+1/len,0),-lift);
           poly(c,[a,b,up(b,lift*.55),up(a,lift*.55)],'#8d8676');
         }else poly(c,[p(.47,1.6),p(.53,1.6),p(.53,2.8),p(.47,2.8)],'#2b2520');
       }})});
     oval(c,k.point(.5,.84),1.1,.4,'#7c5c4470');
-    yard(k,[[.08,.9],[.9,.88]],items);
+    if(port)yardCargo(k,items,building.cargo??'',false,cratePile);
+    else yard(k,[[.08,.9],[.9,.88]],items);
     items.sort((a,b)=>a.y-b.y).forEach(item=>item.draw());
   },[4,2,1][lod]??1);
   return {...surface,effects:{}};
