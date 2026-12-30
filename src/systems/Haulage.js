@@ -1,5 +1,5 @@
 import { unproject } from "../world/grid.js";
-import { atTarget, isStore, priorities, reservations, stockRoom, stockTotal as total } from "./ResourceEconomy.js";
+import { collectableGoods, atTarget, isStore, priorities, reservations, stockRoom, stockTotal as total } from "./ResourceEconomy.js";
 import { travel } from "./Footpaths.js";
 
 // Workers fetch their own ingredients. A trip runs from the workplace to
@@ -25,6 +25,14 @@ export const wanted = def => def?.recipe?.inputs ?? def?.stocks ?? null;
 export function shortfalls(site, recipe, capacity, inFlight = []) {
   const input = site.inventory.input;
   const room = capacity - total(input) - inFlight.reduce((n, t) => n + t.want, 0);
+  // Wool and flax (or cloth and hides) share one two-batch buffer.
+  // Include claims in flight so two workers cannot reserve both alternatives.
+  if(recipe.anyInput){
+    const items=Object.keys(recipe.inputs);
+    const batches=items.reduce((n,item)=>n+(input[item]??0),0)+inFlight.reduce((n,t)=>n+t.want,0);
+    const want=Math.min(LOAD,room,BUFFER_BATCHES-batches);
+    return want>0 ? items.map(item=>({item,want,ratio:batches})) : [];
+  }
   const needs = [];
   for (const [item, amount] of Object.entries(recipe.inputs)) {
     const coming = inFlight.filter(t => t.item === item).reduce((n, t) => n + t.want, 0);
@@ -98,15 +106,14 @@ function haul(task, path, days, capacity) {
   task.cancel();
 }
 
-// Only collect goods made by producers. Never shuffle stock between stores
-// or pull from granaries and barns, which have their own supply chains.
+// Collect producer outputs and designated non-food goods from barns and granaries.
 function collectForStore(worker, site, sites, defs, capacity, inFlight, path, ledger) {
   const room = capacity - total(site.inventory.output) - inFlight.reduce((n, task) => n + task.want, 0);
   if (room < 1) return false;
   const candidates = new Map();
   for (const source of sites) {
     if (source === site || isStore(source)) continue;
-    for (const item of Object.keys(defs[source.type]?.recipe?.outputs ?? {})) {
+    for (const item of collectableGoods(defs[source.type])) {
       if (site.collectItem && site.collectItem !== item) continue;
       const stock = ledger.free(source, item);
       if (stock < 1) continue;
@@ -161,7 +168,7 @@ export function supplyWorkshops(population, path, start, end, defs) {
       const blocked = atTarget(def.recipe, room) || (def.recipe?.outputs &&
         total(site.inventory.output) + total(def.recipe.outputs) > def.capacity);
       const available = workers.some(worker => !worker.farmTask && !worker.buildTask);
-      const needs = storage || blocked || !available ? [] : shortfalls(site, {inputs}, def.capacity, flight);
+      const needs = storage || blocked || !available ? [] : shortfalls(site, def.recipe ?? {inputs}, def.capacity, flight);
       if (!flight.length && !storage && !needs.length) continue;
       // Within one priority, serve missing ingredients before topping up.
       const rank = storage ? -1 : 2 * priorities.indexOf(site.supplyPriority ?? "Normal")
@@ -185,7 +192,7 @@ export function supplyWorkshops(population, path, start, end, defs) {
           if (!worker.farmTask) continue;
         }
         flight.push(worker.farmTask);
-        if (!storage) needs = shortfalls(site, {inputs}, def.capacity, flight);
+        if (!storage) needs = shortfalls(site, def.recipe ?? {inputs}, def.capacity, flight);
       }
     }
     // Commit deliveries only once every site has scheduled its workers.

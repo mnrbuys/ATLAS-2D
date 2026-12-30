@@ -27,7 +27,7 @@ export const MERCHANTS = Object.freeze({
 export const VALUES = Object.freeze({
   "wheat grain": 1, "barley": 1, "rye": 1, "flax": 1.5, "logs": 1, "planks": 2,
   "wooden shingles": 2, "wooden goods": 3, "wooden furniture": 6, "bread": 2,
-  "ale": 2, "wool": 2, "carcasses": 4, "game": 3, "charcoal": 2, "stone": 1.5,
+  "ale": 2, "wool": 2, "cloth": 4, "clothes": 6, "carcasses": 4, "game": 3, "charcoal": 2, "stone": 1.5,
   "clay": 1, "hides": 3, "tools": 6,
 });
 export const valueOf = (item, values = VALUES) => values[item] ?? 1;
@@ -40,9 +40,9 @@ export function visitInterval(dayOfYear) {
 
 // What an NPC town has spare and what it wants, from the buildings it has.
 const PRODUCES = {"bakery": "bread", "granary": "wheat grain", "barn": "barley",
-  "tavern": "ale", "builders-workshop": "planks", "farmhouse": "wool"};
+  "tavern": "ale", "builders-workshop": "planks", "farmhouse": "wool", "weaver": "cloth", "tailor": "clothes"};
 const WANTS = {"tavern": "barley", "bakery": "wheat grain", "builders-workshop": "logs",
-  "school": "wooden goods", "timber-church": "wooden shingles", "stone-church": "charcoal",
+  "weaver": "wool", "tailor": "cloth", "school": "wooden goods", "timber-church": "wooden shingles", "stone-church": "charcoal",
   "farmhouse": "tools"};
 export function townMarket(town) {
   const stock = {}, wants = {};

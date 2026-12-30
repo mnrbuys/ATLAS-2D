@@ -6,10 +6,12 @@ export const priorities = ["Low", "Normal", "High"];
 export const targets = [12, 24, 60, 120];
 export const stockTotal = buffer => Object.values(buffer).reduce((sum,n)=>sum+n,0);
 
+export const collectableGoods = def => def?.collectable ?? Object.keys(def?.recipe?.outputs ?? {});
+
 export function goods(definitions) {
   const names = new Set();
   for (const def of Object.values(definitions)) {
-    for (const item of Object.keys(def.recipe?.outputs ?? {})) names.add(item);
+    for (const item of collectableGoods(def)) names.add(item);
   }
   return [...names].sort();
 }

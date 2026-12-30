@@ -7,7 +7,7 @@ import { valueOf } from "./Trade.js";
 export const MARKETS = {
   local: {name:"Local market", days:6, goods:["Wheat Grain", "Barley", "Bread", "Logs", "Planks", "Wool"]},
   normandy: {name:"Normandy", days:18, ocean:true, goods:["Salt", "Pottery", "Wheat Grain"]},
-  flanders: {name:"Flanders", days:22, ocean:true, goods:["Tools", "Leather", "Ale"]},
+  flanders: {name:"Flanders", days:22, ocean:true, goods:["Tools", "Leather", "Ale", "Cloth", "Clothes"]},
   norway: {name:"Norway", days:36, ocean:true, goods:["Planks", "Iron Bloom", "Smoked Fish"]},
 };
 

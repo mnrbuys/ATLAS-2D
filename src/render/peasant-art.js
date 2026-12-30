@@ -18,7 +18,7 @@ const styles = {
 const GROUPS = {
   farmer:["farmhouse","small-farmhouse"],
   herder:["barn","cow-pasture","sheep-pasture","hunters-lodge","forester","logging-camp"],
-  artisan:["builders-workshop","carpenters-workshop","joiners-workshop","woodworker","sawyer-yard","firewood-yard","blacksmith","bloomery","mason","potters-workshop","tannery","quarry","surface-mine","deep-mine","clay-pit","charcoal-burner"],
+  artisan:["weaver","tailor","builders-workshop","carpenters-workshop","joiners-workshop","woodworker","sawyer-yard","firewood-yard","blacksmith","bloomery","mason","potters-workshop","tannery","quarry","surface-mine","deep-mine","clay-pit","charcoal-burner"],
   food:["bakery","water-mill","windmill","brew-house","malthouse","dairy","butcher","smokehouse","salt-house"],
   fisher:["fishery","fish-pond","saltern"],
   trader:["trade-house","market-stall","storehouse","small-storehouse","granary","small-granary","tavern"],
@@ -33,6 +33,7 @@ export function villagerClothing(person) {
 const WORK_ACTIONS=new Set(["Plowing","Sowing","Harvesting","Hammering","Slaughtering","Digging","GardenSowing","Weeding","Watering","Picking"]);
 export function walkerAction(task, gardenAction=null) {
   if (!task) return WORK_ACTIONS.has(gardenAction)?gardenAction:null;
+  if(task.action==="Shearing")return "Harvesting";
   if(task.action==="Planting")return "Digging";
   if(task.action==="Felling")return "Felling";
   if(task.slaughter && task.carrying)return "Carcass";

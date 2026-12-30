@@ -1,3 +1,4 @@
+import { textileShops } from "./textile-art.js";
 import { hash } from '../math.js';
 import { Road } from '../world/roads.js';
 import { DEFAULT_STALL_CANOPY } from '../world/market-stall.js';
@@ -321,6 +322,7 @@ function stallSign(k) {
 }
 
 const SPECS={
+  ...textileShops,
   // Dairy: cool, low plastered room with louvred (unglazed) windows, a
   // lean-to cheese house, churns, pails and a cheese press in the yard.
   dairy:{

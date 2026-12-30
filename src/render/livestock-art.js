@@ -1,7 +1,7 @@
 import { hash } from "../math.js";
 import { structureSurface } from "./building-art.js";
 import { edgeDistance, fieldCells, fieldContains, fieldPoly } from "../systems/field-shape.js";
-import { feedingSpot, livestockOf } from "../systems/Livestock.js";
+import { feedingSpot, isShorn, livestockOf } from "../systems/Livestock.js";
 import { project, unproject, PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 
 // Cattle and sheep standing in a pasture. Each animal is its own small
@@ -32,12 +32,12 @@ function stage(animal, kind, tick) {
   return age >= kind.mature ? 4 : Math.min(3, Math.floor(4 * age / kind.mature));
 }
 
-// Changes whenever an animal is born or moves up a growth stage, so the
+// Changes when an animal is born, grows or changes its fleece, so the
 // renderer can rebuild the herd only then.
 export function herdKey(field, tick, lod) {
   const kind = livestockOf(field), herd = field.herd ?? [];
   if (!kind || !herd.length) return "";
-  return herd.slice(0, SHOWN[lod] ?? 16).map(animal => stage(animal, kind, tick)).join("");
+  return herd.slice(0, SHOWN[lod] ?? 16).map(animal => isShorn(animal,tick) ? "s" : stage(animal, kind, tick)).join("");
 }
 
 // Stable grazing spots. Animals keep loosely together in a few groups, stay
@@ -204,7 +204,7 @@ function paintCow(c, coat, pose, lod, seed, young) {
   }
 }
 
-function paintSheep(c, coat, pose, lod, seed, young) {
+function paintSheep(c, coat, pose, lod, seed, young, shorn) {
   const [wool, shade, light] = young ? ["#ddd5c2", "#b8ad97", "#e8e1d0"] : coat;
   const face = hash(seed, 2, 971) > .55 ? "#3f362f" : "#9c8e78";
   if (pose === "lying") {
@@ -228,8 +228,9 @@ function paintSheep(c, coat, pose, lod, seed, young) {
     ellipse(c,x+dx,-.03-lift,.10,.045,"#302722");
   }
   // Fleece: a body of overlapping tufts, shaded underneath and lit on top.
-  ellipse(c, 0, -.98, 1.22, .58, wool);
-  if (lod === 0) {
+  ellipse(c, 0, -.98, 1.22, shorn?.44:.58, wool);
+  if(shorn)ellipse(c,-.08,-1.16,.91,.16,light);
+  else if (lod === 0) {
     for (let i = 0; i < 7; i++) ellipse(c, -1 + i * .33, -1.33 - (i % 2) * .06, .3, .24, i % 2 ? wool : light);
     ellipse(c,-1.1,-.95,.32,.38,wool);
     // Irregular overlapping fleece curls and a short woolly tail.
@@ -254,14 +255,14 @@ function paintSheep(c, coat, pose, lod, seed, young) {
 
 // Shared finite art variants: species, age, coat, markings, pose, LOD and
 // weather. Animals keep separate positions and deterministic movement.
-export function livestockSurface(cow, age, coatIndex, variant, pose, lod, frozen) {
+export function livestockSurface(cow, age, coatIndex, variant, pose, lod, frozen, shorn=false) {
   const s=STAGES[age], young=age<4, coat=COAT[cow?"cow":"sheep"][coatIndex];
   const reach=(cow?4:2.4)*s,seed=coatIndex*4+variant;
   return structureSurface([-reach-.8,-reach-.4,reach+.8,.9],c=>{
     c.lineCap=c.lineJoin="round";
     shadow(c,(cow?2.4:1.4)*s,(cow?.6:.38)*s);
     c.scale(s,s);
-    (cow?paintCow:paintSheep)(c,coat,pose,lod,seed,young);
+    (cow?paintCow:paintSheep)(c,coat,pose,lod,seed,young,shorn);
     if(frozen&&lod===0&&pose!=="lying")ellipse(c,cow?-.2:0,cow?-2.7:-1.5,cow?1.4:.8,cow?.14:.1,"#e9eef0aa");
   },RESOLUTION[lod]??1.5);
 }
@@ -274,10 +275,10 @@ export function herdSprites(field,tick,lod,frozen,acquire=(key,paint)=>({key,sur
     const age=stage(animal,kind,tick),s=STAGES[age],coats=COAT[cow?"cow":"sheep"];
     const coatIndex=cow?Math.floor(hash(seed,i,983)*coats.length)
       :hash(seed,i,985)>.9?3:Math.floor(hash(seed,i,986)*3);
-    const variant=Math.floor(hash(seed,i,987)*4),at=places[i];
+    const variant=Math.floor(hash(seed,i,987)*4),at=places[i],shorn=isShorn(animal,tick);
     const assets=(lod<2?HERD_POSES:HERD_POSES.slice(0,1)).map(pose=>{
-      const key=[cow?"cow":"sheep",age,coatIndex,variant,pose,lod,frozen].join("/");
-      return acquire(key,()=>livestockSurface(cow,age,coatIndex,variant,pose,lod,frozen));
+      const key=[cow?"cow":"sheep",age,coatIndex,variant,pose,lod,frozen,shorn].join("/");
+      return acquire(key,()=>livestockSurface(cow,age,coatIndex,variant,pose,lod,frozen,shorn));
     });
     return {at,assets,move:grazingWalk(field,at,i,tick,(cow?3:1.5)*s)};
   });
