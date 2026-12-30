@@ -6,6 +6,7 @@ import { constructionStages, waitingReason, WORKSHOP } from "../systems/Construc
 import { fullName, centre } from "../systems/Villagers.js";
 import { isResting } from "../systems/FarmWork.js";
 import { gardenStatus, isHouse } from "../systems/Gardens.js";
+import { TIMBER_RADIUS } from "../systems/WildTimber.js";
 import { PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { BUILD_CATEGORIES, BUILDINGS, constructionPhase, productionStatus } from "../systems/BuildingManager.js";
 import { DEFAULT_STALL_CANOPY, STALL_CANOPIES } from "../world/market-stall.js";
@@ -53,6 +54,20 @@ export function createBuildingInspector(panel, manager, options = {}) {
   });
   const population = manager.fieldManager.population;
   const shipping = createShippingPanel(el, manager, population);
+  const sourceLabel=document.createElement("label");
+  const source=document.createElement("select");
+  source.add(new Option("Nearest mature trees","nearest"));
+  source.add(new Option("Forestry plots only","plots"));
+  sourceLabel.append("Timber source",source);
+  const sourceHint=document.createElement("p");
+  sourceHint.textContent="Uses local forestry plots and searches for wild trees within "+TIMBER_RADIUS*PLACEMENT_CELLS_PER_TILE+" cells of the camp. Wild trees do not regrow.";
+  el("supply").prepend(sourceLabel,sourceHint);
+  source.addEventListener("change",()=>{
+    if (selected?.type!=="logging-camp") return;
+    selected.plotsOnly=source.value==="plots";
+    delete selected.forestStatus;
+    update();
+  });
   const plotButton = document.createElement("button");
   plotButton.type="button";
   plotButton.textContent="Draw forestry plot";
@@ -145,6 +160,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const sources = recipe?.stockBacked ? manager.productionSources(selected) : undefined;
     const store = isStore(selected);
     const limited = updateSupply(selected, population?.forSite(selected));
+    sourceHint.hidden=sourceLabel.hidden || !!selected.plotsOnly;
     const state = store ? (!selected.workerCount ? "Assign a worker to collect goods."
         : used(selected.inventory.output) >= capacity ? "Storehouse full" : "Ready to collect surplus goods")
       : limited && !selected.productionPaused ? "Village limit · Production resumes when a full batch fits."
@@ -199,6 +215,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const stall = !selected?.npcTown && !building && selected?.type === "market-stall";
     el("canopy").hidden = !stall;
     el("shipping").hidden = !selected || !!selected.npcTown || building || !(isHarbourStructure(selected.type) || isHarbourWarehouse(selected));
+    sourceLabel.hidden=selected?.type!=="logging-camp";
+    if (!sourceLabel.hidden) source.value=selected.plotsOnly?"plots":"nearest";
     plotButton.hidden=building || !!selected?.npcTown || !["forester","logging-camp"].includes(selected?.type);
     el("production").hidden = selected?.type==="forester" || isHarbourStructure(selected?.type) || !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
     syncGardenButton();

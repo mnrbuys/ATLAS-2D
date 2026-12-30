@@ -2,6 +2,7 @@ import { BUILDINGS } from "./BuildingManager.js";
 import { goods, isStore, priorities, targets } from "./ResourceEconomy.js";
 import { Village } from "./Villagers.js";
 import { STARTER_HEAT } from "./heating.js";
+import { plantingPlan, WOODLOT } from "./Forestry.js";
 import { fieldPoly, shapeFromPoly } from "./field-shape.js";
 
 // Saved games hold only what the player changed. The map, the NPC towns
@@ -82,6 +83,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
   const ref = b => b && index.has(b) ? index.get(b) : null;
   return {
     version: SAVE_VERSION, world: baseline.world ?? CURRENT_WORLD,
+    wildTimber: fields.wildTimber?.save(),
     starterHerds: [...(fields.starterHerds ?? [])],
     calendar: {tick: calendar.tick, speed: calendar.speed},
     camera: {x: camera.x, y: camera.y, zoom: camera.zoom},
@@ -96,6 +98,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
       removed: missing(road.sectionList ?? [], s => roadManager.sections.has(s)),
     })),
     buildings: own.map(b => ({
+      ...(b.type==="logging-camp"?{plotsOnly:!!b.plotsOnly}:{}),
       type: b.type, u: b.u0, v: b.v0, rotation: b.rotation, diagonal: Boolean(b.poly),
       completion: b.completion, required: b.construction?.required ?? null,
       ...(Number.isFinite(b.builtAt)?{builtAt:b.builtAt}:{}),
@@ -106,6 +109,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
       stallCanopy: b.stallCanopy ?? null, stallSeed: b.stallSeed ?? null,
     })),
     fields: fields.fields.filter(f => !baseline.fields.includes(f)).map(f => ({
+      ...(f.pastureType===WOODLOT?{scattered:true}:{}),
       poly: fieldPoly(f), pastureType: f.pastureType ?? null,
       // A garden belongs to one of the player's houses.
       house: f.house ? ref(f.house) : null,
@@ -162,6 +166,7 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
   const problems = [];
   calendar.restore(save.calendar.tick, save.calendar.speed);
   buildings.tick = fields.tick = calendar.tick;
+  fields.wildTimber?.restore(save.wildTimber);
 
   for (const i of save.npc.sections) roadManager.demolish(baseline.sections[i]);
   for (const i of save.npc.buildings) if (baseline.buildings[i]) buildings.demolish(baseline.buildings[i]);
@@ -185,6 +190,8 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
     if (Number.isFinite(s.builtAt) && s.builtAt>=0 && s.builtAt<=calendar.tick && !pending) site.builtAt=s.builtAt;
     Object.assign(site, {inventory: clone(s.inventory) ?? {input:{}, output:{}}, progress: s.progress, activeDays: s.activeDays,
       productionPaused: s.productionPaused === true});
+    // Camps saved before wild logging keep their previous plot-only policy.
+    if (site.type==="logging-camp") site.plotsOnly=s.plotsOnly??true;
     if (priorities.includes(s.supplyPriority)) site.supplyPriority = s.supplyPriority;
     if (isStore(site) && products.includes(s.collectItem)) site.collectItem = s.collectItem;
     return site;
@@ -203,6 +210,8 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
     const field = fields.create(shapeFromPoly(plot.poly), pastureKind(plot.pastureType), undefined, house);
     if (!field) { problems.push((plot.name ?? "A field") + " could not be laid out again."); continue; }
     for (const key of FIELD_STATE) if (plot[key] !== null && plot[key] !== undefined) field[key] = clone(plot[key]);
+    if (field.pastureType===WOODLOT && !plot.scattered && plot.trees)
+      field.trees=plantingPlan(field,fields.terrain,plot.trees);
     field.stage = plot.stage;
     field.sowAt = infinite(plot.sowAt);
     field.ripeAt = infinite(plot.ripeAt);

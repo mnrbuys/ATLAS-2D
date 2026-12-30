@@ -155,7 +155,7 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
     view = spriteOf(pixi,surface);
     view.crops = surface.crops;
   }
-  view.pieces = hedgePieces(pixi,field,frost,lod,gates,cuts);
+  view.pieces = field.pastureType===WOODLOT ? [] : hedgePieces(pixi,field,frost,lod,gates,cuts);
   if (pasture) {
     view.wear = view.addChild(new pixi.Graphics());
     view.wear.poly(fieldCorners(field).flat()).fill({color:0x927448,alpha:frost ? .13 : .42});
@@ -261,16 +261,16 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
         if (east+19<left || west-14>right || south+7<top || north-25>bottom) continue;
         wanted.add(field.id);
         const garden = field.pastureType === GARDEN, forest = field.pastureType === WOODLOT;
-        const pasture=isPasture(field.pastureType), plan=gatePlan(field);
+        const pasture=isPasture(field.pastureType), plan=forest ? {gates:[]} : gatePlan(field);
         const phase = garden ? gardenPhase(manager.tick) : null;
         const growth = !forest && !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
         const wind = !forest && !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
         // Hedges are re-cut when a building is placed or removed beside them.
-        const cuts = garden ? null : edgeCuts(field);
+        const cuts = garden || forest ? null : edgeCuts(field);
         const cutKey = cuts ? cuts.map(edge=>edge.map(t=>t.toFixed(4)).join(",")).join(";") : "";
         // A pasture is redrawn when an animal is born or grows a stage.
         const key = (garden ? [GARDEN,phase,frost,plan.key]
-          : forest ? [WOODLOT,season,plan.key,cutKey,buildings.length]
+          : forest ? [WOODLOT,season,buildings.length]
           : pasture ? [field.pastureType,frost,plan.key,cutKey,herdKey(field,manager.tick,lod)]
           : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key,cutKey]).join("/");
         const entry = plots.get(field.id) ?? {views:new Map(), shown:null};

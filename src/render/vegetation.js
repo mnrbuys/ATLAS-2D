@@ -155,7 +155,8 @@ export function treeSize(species, r, woodland) {
   return size;
 }
 
-export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
+// With a null canvas, sample the same mature stems for offscreen logging.
+export function makeVegetationPainter(terrain, waterways, shoreline, roads, removed) {
   const stepX = 10, stepY = 7.5;
   const habitat = {}, stand = {};
   return (context, [left, top, right, bottom], tier, moving, season, inField, deferFoliage, clearWoody, showRoads = true) => {
@@ -193,6 +194,7 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
         const lone = !ROCK.has(biome) && !HEATH.has(biome) && !openWetland && biome !== Biome.MONTANE_GRASS
           && woodland < .2 && hash(i, j, 57) < .011;
         const shrub = marker >= chance && !lone;
+        if (shrub && !context) continue;
         // Woodland margins carry thicker scrub than open ground or deep wood.
         const edge = stand.edge;
         const scrubChance = (HEATH.has(biome) ? .25 : openWetland ? .04 : biome === Biome.MONTANE_GRASS ? .09
@@ -201,13 +203,16 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
           const speciesBiome = woodland > .15 && !HEATH.has(biome) && !WET.has(biome) && !exposed ? habitat.biome ?? biome : biome;
           const species = shrub ? shrubSpecies(speciesBiome, banks, variation)
             : treeSpecies(speciesBiome, terrain.elevation[index], banks, woodland, variation);
-          let size;
+          let size,age;
           if (shrub) {
             size = (7.1 + hash(i, j, 51) * 12) * (1 + edge * .18);
             if (species === "heather" || species === "bilberry" || species === "bogMyrtle") size *= .70;
             if (species === "juniper") size *= .85;
           } else {
-            size = treeSize(species, lone ? .7 + hash(i, j, 51) * .3 : standAge(hash(i,j,51),woodland,stand.glade,fine), woodland);
+            if (removed?.size && removed.has(i+","+j)) continue;
+            age = lone ? .7 + hash(i, j, 51) * .3 : standAge(hash(i,j,51),woodland,stand.glade,fine);
+            if (!context && age<.45) continue;
+            size = treeSize(species, age, woodland);
           }
           const crown = y - size * (shrub ? .31 : .54), clearance = size * (shrub ? .37 : .52);
           if (clearWoody?.(u, v, x, crown, clearance, shrub, size)) continue;
@@ -221,12 +226,16 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
             });
             if (overShore) continue;
           }
+          if (!context) {
+            plants.push({id:i+","+j,at:[u,v],species});
+            continue;
+          }
           // Deep woodland canopies sit a shade darker than open-ground trees.
           const light = clamp(.48 + terrain.hillshade[index] * .72
             + (hash(i, j, 53) - .5) * .32 + perlin(x / 106, y / 76, 72) * .27
             - (shrub ? 0 : clamp(woodland - .5, 0, .5) * .25), 0, .999);
           plants.push({x, y, size, species, variant: Math.round(light * 8) * 2, shrub, season});
-        } else if (marker > .55 && x > left - 9 && x < right + 9 && y > top - 9 && y < bottom + 9) {
+        } else if (context && marker > .55 && x > left - 9 && x < right + 9 && y > top - 9 && y < bottom + 9) {
           if (showRoads && roads.distance(x, y, 10) < 7) continue;
           if (woodland > .18 && !exposed && !openWetland && banks > 8 &&
               hash(i,j,602) < woodland * .55 + edge*.28 + stand.glade*.2 &&
@@ -249,6 +258,7 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads) {
         }
       }
     }
+    if (!context) return plants;
     for (const plant of plants) castShadow(context, plant, detail);
     plants.sort((a, b) => a.y - b.y || a.x - b.x);
     for (const plant of plants) {
