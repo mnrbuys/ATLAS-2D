@@ -1,7 +1,7 @@
 import {paintGlow, paintEmbers} from "../render/firelight.js";
 import {TextureBudget, TextureCache} from "../render/texture-budget.js";
 import { makeSchoolSurface } from "../render/school-art.js";
-import { makeConstructionSurface, makeBuildersWorkshopSurface } from "../render/construction-art.js";
+import { housePainter, makeConstructionSurface, makeBuildersWorkshopSurface } from "../render/construction-art.js";
 import { DIAGONAL_FRAME, PLACEMENT_CELL_SIZE, project, terrainDetailTier, withGroundFrame } from "../world/grid.js";
 import { fieldCorners } from "./FieldManager.js";
 import { cargoLayout } from "../render/cargo-yard.js";
@@ -10,8 +10,7 @@ import { BUILDINGS, constructionPhase, buildingModelSize, buildingOrigin, entran
 import { boatModel, heave, paintBoat } from "../render/boat-art.js";
 import { makeBuildingSurface, structureSurface } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
-import { makeCottageSurface } from "../render/cottage-art.js";
-import { makeHovelSurface, hovelAppearance } from "../render/hovel-art.js";
+import { hovelAppearance } from "../render/hovel-art.js";
 import { makeChurchSurface } from "../render/parish-church-art.js";
 import { makeFarmhouseSurface } from "../render/farmhouse-art.js";
 import { makeSmallFarmhouseSurface } from "../render/small-farmhouse-art.js";
@@ -171,14 +170,14 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
     const joins=harbour?site.joins??0:'',wet=harbour?site.wet??true:'';
     const seed=stallSeed??(seeded(type)?siteSeed(site):undefined);
     const greenery=isPasture(type)||harbour||isHarbourWarehouse(site)?null:plantingSeed(site)^((stallSeed??0)&31);
-    // The preview and the placed hovel share one site-based appearance, so
+    // The preview and the placed house share one site-based appearance, so
     // what you see while rotating is exactly what gets built.
     const appearanceSeed=house?(site.appearanceSeed??hovelAppearance(siteSeed(site))):undefined;
     const local={type,upgradeTo:site.upgrade?.target,cargo:loads,rotation,waterEdge,u0:0,v0:0,u1:width,v1:depthSpan,appearanceSeed,stallCanopy,architectureStyle:style,
       // Quay planks are laid in world cells so joined quays continue them.
       ...(harbour?{waterDepth,stage:phase,joins,wet,cell:[Math.round(site.u0/PLACEMENT_CELL_SIZE),Math.round(site.v0/PLACEMENT_CELL_SIZE)]}:{})};
     const variant=house?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
-    const paint=house?(BUILDINGS[type].housingTier===2?makeCottageSurface:makeHovelSurface):church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
+    const paint=house?housePainter(type):church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
     return cached([type,local.upgradeTo,visualStage,style.key,rotation,waterEdge,waterDepth,joins,wet,local.u1,local.v1,lod,frozen,variant,loads,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
       // Diagonal sites paint the same model through a 45° ground frame.
       withGroundFrame(diagonal?DIAGONAL_FRAME:null,()=>{

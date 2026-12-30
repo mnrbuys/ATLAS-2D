@@ -12,7 +12,7 @@ export function cottageFrame(type) {
     h:small?8.2:large?9.4:8.9, rise:small?4.35:large?5.6:4.85, stone:type.endsWith("-stone")};
 }
 
-function chimney(c,L,at,z,frozen,lod) {
+export function chimney(c,L,at,z,frozen,lod) {
   const q=w=>L.quad(.5-w,at-w,.5+w,at+w);
   const stack=q(.052);
   box(c,stack,z-.86,3.72,L.turn,["#715144","#ae785b","#cb987d"]);
@@ -43,12 +43,12 @@ function porch(c,L,frozen,lod) {
   }
 }
 
-function dormer(c,L,h,rise,frozen,lod) {
+export function dormer(c,L,h,rise,frozen,lod,center=.5) {
   // The near slope changes with rotation. The ridge runs along local t.
   const side=L.turn===0 || L.turn===1 ? 1 : -1;
-  const at=(s,z)=>up(L.point(.5+side*.296,s),h+rise*.22+z);
+  const at=(s,z)=>up(L.point(.5+side*.296,center+(s-.5)),h+rise*.22+z);
   const a=at(.4,0),b=at(.6,0),e=up(a,1.7),f=up(b,1.7),peak=at(.5,2.9);
-  const back=up(L.point(.5+side*.10,.5),h+rise*.76);
+  const back=up(L.point(.5+side*.10,center),h+rise*.76);
   poly(c,[a,b,f,peak,e],"#d9c7a3");
   line(c,a,e,"#4f3929",.27);line(c,b,f,"#4f3929",.27);
   const join=L.turn%2===0?f:e;
@@ -58,7 +58,7 @@ function dormer(c,L,h,rise,frozen,lod) {
   if(lod===0) line(c,at(.5,.2),at(.5,1.53),"#9c7c57",.14);
 }
 
-function windowBox(c,p,s,w,z,flower) {
+export function windowBox(c,p,s,w,z,flower) {
   poly(c,[p(s-w,z),p(s+w,z),p(s+w,z-.43),p(s-w,z-.43)],"#754832");
   line(c,p(s-w,z),p(s+w,z),"#bc8452",.23);
   for(let i=0;i<7;i++){

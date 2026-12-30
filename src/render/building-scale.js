@@ -1,3 +1,4 @@
+import { homes } from "../systems/Housing.js";
 import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
 import { buildingBounds, makeBuildingSurface, structureSurface } from './building-art.js';
 import { withBuildingTextureScale } from './building-texture-density.js';
@@ -25,7 +26,7 @@ export function buildingArtScale({type,u0,v0,u1,v1}) {
 
 export function placedArtBounds(building) {
   const bounds = buildingBounds(building), scale = buildingArtScale(building);
-  if (scale <= 1 && !isChurch(building.type) && !building.type.startsWith('hovel-') && !building.type.startsWith('cottage-')) return bounds;
+  if (scale <= 1 && !isChurch(building.type) && !homes[building.type]) return bounds;
   const extra = 40*(scale-1)+5*scale;
   return bounds.map((n,i)=>n+(i<2?-extra:extra));
 }
@@ -33,7 +34,7 @@ export function placedArtBounds(building) {
 // Churches and generic buildings skip their shadow in the snow texture,
 // which fully covers the summer texture in deep winter.
 function snowShadow(surface,{type,u1,v1}) {
-  if(OWN_SNOW_SHADOW.has(type)||type.startsWith('hovel-')||type.startsWith('cottage-')||FLAT.has(type))return surface;
+  if(OWN_SNOW_SHADOW.has(type)||homes[type]||FLAT.has(type))return surface;
   const ground=[[.15,.15],[.85,.15],[.85,.85],[.15,.85]].map(([a,b])=>project(a*u1,b*v1));
   return addShadowBeneath(surface,ground,isChurch(type)?7:6.5);
 }

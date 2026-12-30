@@ -1,4 +1,4 @@
-import { homes, housingCatalog, cottageMaterials } from "./Housing.js";
+import { homes, housingCatalog, houseMaterials } from "./Housing.js";
 import { unload } from "./Shipping.js";
 import { Biome } from "../config.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
@@ -506,8 +506,8 @@ export class BuildingManager extends EventTarget {
     building.completion = pending ? 0 : 100;
     if (pending) {
       const {width,height} = BUILDINGS[type];
-      const materials=cottageMaterials(type);
-      const days = (2 + width*height*.45)*(materials ? 1.65 : 1);
+      const materials=houseMaterials(type);
+      const days = (2 + width*height*.45)*(homes[type]?.buildTime ?? 1);
       building.construction = {required:type.includes("stone") ? days*1.5 : days, crew:new Set(), materials};
       this.projects.add(building);
     }
@@ -521,8 +521,8 @@ export class BuildingManager extends EventTarget {
     const target=BUILDINGS[site?.type]?.upgradeTo;
     if (!target || site.npcTown || site.construction || site.upgrade || !this.buildings.includes(site)) return false;
     const {width,height}=BUILDINGS[target];
-    site.upgrade={target,required:(2+width*height*.45)*(target.endsWith("-stone")?1.5:1),
-      crew:new Set(),materials:cottageMaterials(target,true)};
+    site.upgrade={target,required:(2+width*height*.45)*homes[target].upgradeTime*(homes[target].stone?1.5:1),
+      crew:new Set(),materials:houseMaterials(target,true)};
     site.completion=0;
     this.projects.add(site);
     this.dispatchEvent(new CustomEvent("upgradechange",{detail:site}));
