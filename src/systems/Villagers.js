@@ -1,3 +1,4 @@
+import { assignCongregations } from "./Churches.js";
 import { advanceConstruction, WORKSHOP } from "./Construction.js";
 import { BUILDINGS } from "./BuildingManager.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
@@ -36,7 +37,7 @@ const FOOD = ["Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Mil
 const SKILLS = ["Unskilled", "Skilled", "Highly skilled"];
 const TRADES = {
   "builders-workshop":"Builder",
-  "timber-church":"Clerk", "stone-church":"Clerk", school:"Teacher", tavern:"Innkeeper",
+  "timber-church":"Clerk", "stone-church":"Clerk", cathedral:"Clerk", school:"Teacher", tavern:"Innkeeper",
   "small-farmhouse":"Farmer", farmhouse:"Farmer", "small-granary":"Granary keeper", granary:"Granary keeper",
   "water-mill":"Miller", windmill:"Miller", bakery:"Baker", malthouse:"Maltster", "brew-house":"Brewer",
   barn:"Herdsman", "cow-pasture":"Cowherd", "sheep-pasture":"Shepherd", "horse-pasture":"Groom",
@@ -65,7 +66,6 @@ export const centre = b => [(b.u0 + b.u1)/2, (b.v0 + b.v1)/2];
 // Children amuse themselves; adults need ale at a staffed tavern.
 export const entertainment = p => isChild(p) ? ENTERTAINMENT : Math.round(p.entertainment ?? 0);
 const beds = b => BUILDINGS[b.type].beds ?? 0;
-const church = b => BUILDINGS[b.type].role === "Worship";
 const foodUnits = b => FOOD.reduce((n, item) => n + (b.inventory.output[item] ?? 0), 0);
 
 // The root counts as generation one. Keep records after death or departure
@@ -195,6 +195,7 @@ export class Village {
 
   occupants(site) { return this.#group("home", site); }
   workers(site) { return this.#group("work", site); }
+  congregation(site) { return this.#group("church", site); }
   pupils(site) { return this.#group("school", site); }
   get homes() { return this.sites.filter(beds); }
   // Taverns open only once built and staffed by an innkeeper.
@@ -237,7 +238,7 @@ export class Village {
   refresh() {
     this.rehouse();
     const sites = this.#sites = new Set(this.sites);
-    const service = this.sites.some(church);
+    assignCongregations(this);
     for (const p of this.residents) {
       if (p.work && !sites.has(p.work)) {
         p.farmTask?.cancel();
@@ -245,8 +246,7 @@ export class Village {
         p.farmPosition = p.work = null;
       }
       if (!sites.has(p.school) || !isChild(p)) p.school = null;
-      p.service = service;
-      p.morale = (p.home ? MORALE_HOME : 0) + (service ? MORALE_SERVICE : 0)
+      p.morale = (p.home ? MORALE_HOME : 0) + (p.service ? MORALE_SERVICE : 0)
         + Math.max(0, MORALE_FOOD - p.hunger*MORALE_PER_HUNGRY_DAY) + entertainment(p);
     }
     this.staffing();

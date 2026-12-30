@@ -1,3 +1,4 @@
+import { churches } from "../systems/Churches.js";
 import { houseMaterials, housingTiers, materialsText } from "../systems/Housing.js";
 import { placementGrid } from "../render/placement-grid.js";
 import { buildingLOD } from "../systems/BuildingRenderer.js";
@@ -100,13 +101,15 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       item.type = "button";
       item.className = "build-item";
       const name = document.createElement("strong");
-      name.textContent = entry.name;
+      name.textContent = entry.churchTier ? "Tier "+entry.churchTier+" · "+entry.name : entry.name;
       const description = document.createElement("span");
       const occupancy = entry.beds;
       description.textContent = occupancy === undefined
         ? entry.width + " × " + entry.height + " cell" + (entry.width * entry.height === 1 ? "" : "s")
           + (entry.workerCapacity ? ` · ${entry.workerCapacity} worker${entry.workerCapacity === 1 ? "" : "s"}` : "")
           + (entry.category === "harbour" && entry.role === "Storage" ? " · " + entry.capacity + " units" : "")
+          + (entry.churchTier ? " · "+entry.worshipCapacity+" worshippers · "+
+              (entry.upgradeTo ? "Upgrades to Stone Church" : materialsText(churches[entry.id].materials)) : "")
           + (entry.seats ? ` · ${entry.seats} pupils` : "")
           + ((entry.constraint || entry.id==="forester" || entry.id==="logging-camp") ? " · " + placementHint(entry.id) : "")
         : entry.housingTier>=2 ? `${occupancy} beds · ${materialsText(houseMaterials(entry.id))}`

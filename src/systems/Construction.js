@@ -9,6 +9,8 @@ export const WORKSHOP = "builders-workshop";
 const masonry = new Set(["blacksmith","mason","salt-house","deep-mine"]);
 
 export function constructionStages(type) {
+  if (type==="stone-church") return ["Foundations","Stone walls","Bell tower and roof"];
+  if (type==="cathedral") return ["Foundations","Nave and transepts","Towers and spires"];
   if (type==="fish-pond") return ["Setting out","Excavation","Banks and sluice"];
   if (type==="surface-mine") return ["Setting out","Excavation","Timber supports"];
   if (type==="bloomery") return ["Foundations","Clay furnace","Furnace shaft"];

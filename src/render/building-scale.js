@@ -1,3 +1,4 @@
+import { isChurch } from "../systems/Churches.js";
 import { homes } from "../systems/Housing.js";
 import { PLACEMENT_CELL_SIZE, project } from '../world/grid.js';
 import { buildingBounds, makeBuildingSurface, structureSurface } from './building-art.js';
@@ -11,10 +12,10 @@ import { makeCarpentersWorkshopSurface } from './carpenters-workshop-art.js';
 const referenceCells = Object.freeze({
   bakery: 16, 'brew-house': 30, 'timber-church': 24, 'stone-church': 24,
 });
-export const isChurch = type => type === 'timber-church' || type === 'stone-church';
+export { isChurch };
 
 // Painters that already draw their own shadow in snow as well as in summer.
-const OWN_SNOW_SHADOW=new Set(['school','builders-workshop','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','salt-house','storehouse','small-storehouse','harbour-warehouse','small-harbour-warehouse','mason','bloomery','potters-workshop','blacksmith','tavern','timber-church','stone-church','sawyer-yard','firewood-yard',...TRADE_TYPES]);
+const OWN_SNOW_SHADOW=new Set(['school','builders-workshop','farmhouse','small-farmhouse','granary','small-granary','barn','water-mill','windmill','bakery','malthouse','brew-house','salt-house','storehouse','small-storehouse','harbour-warehouse','small-harbour-warehouse','mason','bloomery','potters-workshop','blacksmith','tavern','sawyer-yard','firewood-yard',...TRADE_TYPES]);
 const FLAT=new Set(['pasture','cow-pasture','sheep-pasture','horse-pasture','fish-pond']);
 
 export function buildingArtScale({type,u0,v0,u1,v1}) {
@@ -27,16 +28,17 @@ export function buildingArtScale({type,u0,v0,u1,v1}) {
 export function placedArtBounds(building) {
   const bounds = buildingBounds(building), scale = buildingArtScale(building);
   if (scale <= 1 && !isChurch(building.type) && !homes[building.type]) return bounds;
+  if(building.type==="cathedral") bounds[1]-=30;
   const extra = 40*(scale-1)+5*scale;
   return bounds.map((n,i)=>n+(i<2?-extra:extra));
 }
 
-// Churches and generic buildings skip their shadow in the snow texture,
+// Generic buildings skip their shadow in the snow texture,
 // which fully covers the summer texture in deep winter.
 function snowShadow(surface,{type,u1,v1}) {
-  if(OWN_SNOW_SHADOW.has(type)||homes[type]||FLAT.has(type))return surface;
+  if(OWN_SNOW_SHADOW.has(type)||isChurch(type)||homes[type]||FLAT.has(type))return surface;
   const ground=[[.15,.15],[.85,.15],[.85,.85],[.15,.85]].map(([a,b])=>project(a*u1,b*v1));
-  return addShadowBeneath(surface,ground,isChurch(type)?7:6.5);
+  return addShadowBeneath(surface,ground,6.5);
 }
 
 const reported = new Set();
@@ -53,7 +55,7 @@ function churchFallback(building,frozen,lod) {
     parts.sort((a,b)=>point(.5,(a.a+a.b)/2)[1]-point(.5,(b.a+b.b)/2)[1]);
     for(const {l,r,a,b,h,rise,tower} of parts){
       const g=[point(l,a),point(r,a),point(r,b),point(l,b)], e=g.map(p=>lift(p,h));
-      const wall=type==='stone-church'?'#a3957e':'#8c6b48';
+      const wall=type!=='timber-church'?'#a3957e':'#8c6b48';
       for(let i=0;i<4;i++){
         const edge=(i+turn)&3,j=(i+1)&3;
         if(edge!==1&&edge!==2)continue;

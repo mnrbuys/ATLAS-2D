@@ -132,7 +132,7 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     for (const [label,value,good] of [
       ["Housing",p.home ? BUILDINGS[p.home.type].name.split(" · ")[0] : "Homeless",p.home],
       ["Food",p.hunger ? p.hunger+" days without food" : "Fed",!p.hunger],
-      ["Service",p.service ? "Church" : "No church",p.service],
+      ["Service",p.church ? siteName(p.church) : "No place at church",p.service],
       ["Entertainment",isChild(p) ? "Children's games" : cheer ? "Ale at the tavern" : "No tavern or ale",cheer > 0],
     ]) {
       const line = element("div",null,"need-line");

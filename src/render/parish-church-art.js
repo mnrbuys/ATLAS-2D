@@ -1,3 +1,4 @@
+import { makeCathedralSurface, lancet } from "./cathedral-art.js";
 import { hash } from '../math.js';
 import { buildingBounds, structureSurface } from './building-art.js';
 import { castShadow } from './building-shadow.js';
@@ -38,7 +39,10 @@ function quoins(c,p,h,lit,len){
 function cap(k,e,rise,finish){
   const cen=mix(mix(e[0],e[1],.5),mix(e[3],e[2],.5),.5),eave=e.map(q=>[cen[0]+(q[0]-cen[0])*1.12,cen[1]+(q[1]-cen[1])*1.12+.2]),peak=up(cen,rise);
   solidSpire(k.c,eave,peak,{material:'shingles',finish,frozen:k.frozen,lod:k.lod,seed:k.seed+103});
-  line(k.c,peak,up(peak,1.8),'#2f2a26',.18);line(k.c,up(peak,1.25),[peak[0]+.45,peak[1]-1.25],'#2f2a26',.14);
+  const colour=finish==='elm'?'#473320':'#d1a04b';
+  line(k.c,peak,up(peak,2.4),'#483622',.42);
+  line(k.c,peak,up(peak,2.4),colour,.26);
+  line(k.c,[peak[0]-.79,peak[1]-1.63],[peak[0]+.79,peak[1]-1.63],colour,.37);
   return peak;
 }
 export function tower(k,rect,h,{timber}){
@@ -59,11 +63,16 @@ export function tower(k,rect,h,{timber}){
       line(c,p(0,h-4.2),p(1,h-4.2),lit?'#b8ae97':'#8c8472',.35);
       for(const s of [.36,.64])roundWindow(c,p,s,.32/len,h-3.6,2.4,lit,k.lod);
       if(k.lod<2)line(c,p(.5,h-3.6),p(.5,h-1.6),lit?'#b8ae97':'#8c8472',.22);
-      roundWindow(c,p,.5,.18/len,h*.45,1.6,lit,k.lod);
+      for(const z of [1,h-4.45,h-.5])line(c,p(0,z),p(1,z),lit?'#cfbf9c':'#9f927d',.42);
+      lancet(c,p,.5,h*.39,.68/len,4.3,lit,k.lod);
+      if(k.lod<2)for(const s of [.064,.936]){
+        line(c,p(s,0),p(s,h-4.6),'#615a4c',.83);
+        line(c,p(s,0),p(s,h-4.6),lit?'#cebf9e':'#9d917e',.58);
+      }
     }
     if(i===0){
-      if(!timber&&k.lod<2)roundWindow(c,p,.5,.95/len,0,3.6,lit,k.lod);
-      door(c,p,.5,.75/len,3.1,k.lod);
+      if(!timber)lancet(c,p,.5,0,1.4/len,5.15,lit,k.lod);
+      door(c,p,.5,(timber?.75:1.12)/len,timber?3.1:3.8,k.lod);
     }
   }
   return e;
@@ -86,7 +95,7 @@ function church(building,frozen,lod,seed,timber){
   const L=layout(building);
   const T=[.3,.03,.7,.27],N=[.13,.25,.87,.72],C=[.25,.7,.75,.95];
   const tH=timber?13.5:19.5,nH=timber?7:8.2,nRise=timber?7.5:6.4,cH=timber?6:6.6,cRise=timber?6:5.2;
-  const rise=timber?10:5.2;
+  const rise=timber?10:9;
   const bounds=buildingBounds(building);
   const tip=up(L.point(.5,.15),tH+rise+1.8);
   bounds[1]=Math.min(bounds[1],tip[1]-1);
@@ -96,9 +105,17 @@ function church(building,frozen,lod,seed,timber){
     const items=[],add=(s,t,draw)=>items.push({y:k.point(s,t)[1],draw});
     const openings=(sideWindows,eastWindow)=>(i,p,lit)=>{
       const len=wallLen(p);
+      if(!timber){
+        const trim=lit?'#d3c6a7':'#9d917e';
+        for(const z of [1,eastWindow?cH-.4:nH-.4])line(c,p(0,z),p(1,z),trim,.4);
+        if(lod<2 && sideWindows.length>1 && i%2)for(const s of [.06,.35,.65,.94]){
+          line(c,p(s,0),p(s,nH-1),'#62574b',.92);
+          line(c,p(s,0),p(s,nH-1),trim,.62);
+        }
+      }
       if(i===1||i===3)for(const s of sideWindows)
-        timber?roundWindow(c,p,s,.22/len,3,1.2,lit,lod,lit?'#6e563e':'#4e3e2c'):roundWindow(c,p,s,.3/len,3.3,2.5,lit,lod);
-      if(i===2&&eastWindow){timber?roundWindow(c,p,.5,.25/len,3,1.4,lit,lod,lit?'#6e563e':'#4e3e2c'):roundWindow(c,p,.5,.4/len,2.6,3.2,lit,lod);
+        timber?roundWindow(c,p,s,.22/len,3,1.2,lit,lod,lit?'#6e563e':'#4e3e2c'):lancet(c,p,s,2.25,.54/len,4.15,lit,lod);
+      if(i===2&&eastWindow){timber?roundWindow(c,p,.5,.25/len,3,1.4,lit,lod,lit?'#6e563e':'#4e3e2c'):lancet(c,p,.5,1.9,.73/len,3.7,lit,lod);
         if(!timber&&lod<2)oval(c,p(.5,nH-.6),.45,.45,'#221d19');}
     };
     const block=(rect,h,rise,windows,east)=>()=>{
@@ -124,6 +141,7 @@ function church(building,frozen,lod,seed,timber){
 }
 
 export function makeChurchSurface(building,frozen,lod=0,seed=0){
+  if(building.type==="cathedral")return makeCathedralSurface(building,frozen,lod,seed);
   const surface=church(building,frozen,lod,seed,building.type==='timber-church');
   return {...surface,effects:{}};
 }
