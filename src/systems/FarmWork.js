@@ -1,3 +1,4 @@
+import { ORCHARD, prepareOrchard, tendTree } from "./Orchards.js";
 import { BUILDINGS } from "./BuildingManager.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { fieldCells } from "./field-shape.js";
@@ -106,7 +107,7 @@ function available(bin) {
 function granary(sites, field, path) {
   let best = null, distance = Infinity;
   for (const b of sites) {
-    if (!["granary","small-granary"].includes(b.type) || available(b) <= 0) continue;
+    if (b.construction || !["granary","small-granary"].includes(b.type) || available(b) <= 0) continue;
     const d = Math.hypot((b.u0+b.u1)/2-field.pile[0],(b.v0+b.v1)/2-field.pile[1]);
     if (d < distance && path(field.pile,b).length) { distance = d; best = b; }
   }
@@ -119,7 +120,10 @@ export function prepareField(field, crop, tick, village, path) {
   }
   if (field.stage === "Sown" && tick >= field.sowAt+14) field.stage = "Growing";
   if (field.stage === "Growing" && tick >= field.ripeAt) field.stage = "Ripe";
-  field.bin = field.produce && village ? granary(village.sites,field,path) : null;
+  const bin = field.produce && village ? granary(village.sites,field,path) : null;
+  if (field.pastureType===ORCHARD && bin!==field.bin) field.orchardCheckAt=0;
+  field.bin=bin;
+  if (field.pastureType===ORCHARD) return prepareOrchard(field,tick);
   if (isResting(field)) {
     for (const task of field.tasks) if (task.row) task.cancel();
     return;
@@ -132,20 +136,24 @@ export function prepareField(field, crop, tick, village, path) {
     (field.stage === "Stubble" && tick >= field.plowAt)) startPass(field,"Plowing");
 }
 
-// A task owns a single row or delivery. Grain stays accounted for on the
+// A task owns one row, fruit tree or delivery. Produce stays on the
 // plot until arrival, so interrupted trips and competing deliveries are safe.
 function claim(worker, fields, from, path) {
   for (const field of fields) {
     const row = field.pass && !isResting(field) && field.rows.find(r => !r.busy && r.done < r.cells.length);
-    const bin = field.bin;
-    if (!row && (!bin || field.tasks.size || !field.produce || available(bin)<=0)) continue;
-    const target = row ? rowPoint(row) : field.pile;
+    const tree=field.candidates?.find(t=>{
+      for(const task of field.tasks)if(task.tree===t)return false;
+      return true;
+    });
+    const bin = tree ? null : field.bin;
+    if (!tree && !row && (!bin || field.tasks.size || !field.produce || available(bin)<=0)) continue;
+    const target = tree ? tree.at : row ? rowPoint(row) : field.pile;
     const approach = path(from,target);
     const delivery = bin && path(target,bin);
     if (!approach.length || (bin && !delivery.length)) continue;
     if (row) row.busy = true;
     const task = {
-      worker,field,row,bin,from,target,path:approach,travel:0,position:approach[0],revision:path.revision,
+      worker,field,row,bin,tree,from,target,path:approach,travel:0,position:approach[0],revision:path.revision,
       cancel() {
         if (row) row.busy = false;
         field.tasks.delete(task);
@@ -163,7 +171,7 @@ export function workFields(worker, fields, crops, path, start, end) {
   while (tick < end-EPS) {
     const task = worker.farmTask ?? claim(worker,fields,worker.farmPosition ?? worker.walkPosition ?? worker.work,path);
     if (!task) { worker.farmPosition = null; break; }
-    const {field,row,bin} = task;
+    const {field,row,bin,tree} = task;
     if (task.revision !== path.revision && task.travel < task.path.length-1) {
       const detour = path.repair(task.path,task.travel,task.from,task.target);
       task.revision = path.revision;
@@ -200,8 +208,22 @@ export function workFields(worker, fields, crops, path, start, end) {
       store[field.product] = (store[field.product] ?? 0) + count;
       field.produce -= count;
       field.delivered += count;
+      if(field.pastureType===ORCHARD)field.orchardCheckAt=0;
       worker.farmPosition = bin;
       task.cancel();
+      continue;
+    }
+    if(tree){
+      task.action=tree.planted==null ? "Planting" : "Picking";
+      task.remaining ??= tree.planted==null ? 1.5 : .75;
+      const speed=workRate(worker), spent=Math.min(end-tick,task.remaining/speed);
+      task.remaining-=spent*speed;
+      worker.practice.Farmer=Math.min(180,(worker.practice.Farmer ?? 0)+spent);
+      tick+=spent;
+      if(task.remaining>EPS)break;
+      worker.farmPosition=tree.at;
+      task.cancel();
+      tendTree(field,tree,tick);
       continue;
     }
     task.action = field.stage;

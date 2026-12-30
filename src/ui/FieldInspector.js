@@ -1,14 +1,16 @@
+import { ORCHARD, FRUIT, orchardSummary } from "../systems/Orchards.js";
 import { WOODLOT, woodlotSummary } from "../systems/Forestry.js";
 import { CROPS, PASTURE_TYPES, fieldGrowthPercent } from "../systems/FieldManager.js";
 import { isResting, RECOVERY_TARGET } from "../systems/FarmWork.js";
 import { GARDEN, gardenStatus } from "../systems/Gardens.js";
-import { DAYS_PER_MONTH } from "../systems/Calendar.js";
+import { DAYS_PER_MONTH, MONTHS } from "../systems/Calendar.js";
 import { BREEDING_STOCK } from "../systems/Slaughter.js";
 import { canTransfer, feedState, herdSummary, livestockOf, rotationPlan, ROTATE_DAYS } from "../systems/Livestock.js";
 import { fieldArea, fieldCells } from "../systems/field-shape.js";
 import { project, unproject } from "../world/grid.js";
 
 const pastureName = field => field.pastureType === "pasture" ? "Pasture" : PASTURE_TYPES[field.pastureType] ? PASTURE_TYPES[field.pastureType] + " pasture" : null;
+const isOrchard = field => field?.pastureType===ORCHARD;
 const isForest = field => field?.pastureType === WOODLOT;
 const isGarden = field => field?.pastureType === GARDEN;
 const GARDEN_SEASON = "Vegetables · Plant Mar–Apr · Harvest Jul–Oct";
@@ -80,27 +82,32 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
     messages.textContent = "";
     previous = "";
     if (!current) return;
-    const garden = isGarden(current), forest = isForest(current);
-    const pasture = Boolean(current.pastureType) && !garden && !forest;
-    const kind = forest ? "Forestry" : garden ? "Garden" : pasture ? "Pasture" : "Field";
+    const orchard=isOrchard(current), garden = isGarden(current), forest = isForest(current);
+    const pasture = Boolean(current.pastureType) && !garden && !forest && !orchard;
+    const kind = orchard ? "Orchard" : forest ? "Forestry" : garden ? "Garden" : pasture ? "Pasture" : "Field";
     const npc = Boolean(current.npcTown);
     heading.textContent = npc ? kind+" · "+current.npcTown : kind + " Inspector";
     panel.setAttribute("aria-label",heading.textContent);
     nameLabel.textContent = kind + " name";
-    cropLabel.textContent = pasture ? "Livestock" : "Crop";
+    cropLabel.textContent = orchard ? "Fruit trees" : pasture ? "Livestock" : "Crop";
     crop.replaceChildren();
-    const options = pasture ? PASTURE_TYPES : CROPS;
-    for (const [key,entry] of Object.entries(options)) crop.add(new Option(pasture ? entry : entry.name,key));
+    const options = orchard ? FRUIT : pasture ? PASTURE_TYPES : CROPS;
+    if (orchard) {
+      const placeholder=new Option("Choose a variety…","");
+      placeholder.disabled=true;
+      crop.add(placeholder);
+    }
+    for (const [key,entry] of Object.entries(options)) crop.add(new Option(orchard ? entry.name+" · "+entry.years+" years · "+MONTHS[entry.month-1].name : pasture ? entry : entry.name,key));
     name.readOnly = npc;
     name.value = current.name;
-    crop.value = current.pastureType ?? current.crop;
+    crop.value = orchard ? current.crop : current.pastureType ?? current.crop;
     // Gardens grow a mix of vegetables chosen by the household.
     crop.hidden = cropLabel.hidden = garden || forest;
-    autoFallow.parentElement.hidden = edit.hidden = pasture || forest || garden || npc;
+    autoFallow.parentElement.hidden = edit.hidden = orchard || pasture || forest || garden || npc;
     autoFallow.checked = !!current.autoFallow;
-    replow.hidden = pasture || forest || garden || npc;
-    bar.hidden = pasture || forest || garden || npc;
-    fertility.parentElement.hidden = pasture || forest || garden || npc;
+    replow.hidden = orchard || pasture || forest || garden || npc;
+    bar.hidden = orchard || pasture || forest || garden || npc;
+    fertility.parentElement.hidden = orchard || pasture || forest || garden || npc;
     stage.parentElement.hidden = pasture;
     farm.parentElement.hidden = pasture || forest || garden || npc;
     // Pastures (including town pastures) report their herd here.
@@ -230,7 +237,13 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
   });
   crop.addEventListener("change", () => {
     if (!current || isGarden(current) || isForest(current)) return;
-    if (current.pastureType) {
+    if (isOrchard(current)) {
+      const cropKey=crop.value;
+      const planted=current.trees.some(t=>t.planted!=null);
+      if(!Object.hasOwn(FRUIT,cropKey) || current.produce || (planted && !window.confirm("Clear these trees and start again with "+FRUIT[cropKey].name.toLowerCase()+" saplings?")) ||
+          !manager.chooseFruit(current,cropKey))crop.value=current.crop;
+      messages.textContent="";
+    } else if (current.pastureType) {
       if (manager.assignPasture(current,crop.value)) {
         const kind = livestockOf(current), count = current.herd?.length ?? 0;
         messages.textContent = !kind ? "Pasture unassigned."
@@ -263,7 +276,34 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
 
   return {
     update(camera, lod) {
-      if (isForest(current)) {
+      if (isOrchard(current)) {
+        const {kind,planted,mature,ripe,next}=orchardSummary(current,manager.tick);
+        const {farmhouse,trees,produce,delivered,bin}=current;
+        const count=farmhouse?.workerCount ?? 0;
+        const info=[];
+        if(!kind)info.push("Choose a fruit variety for "+trees.length+(trees.length===1 ? " planting site." : " planting sites."));
+        else {
+          info.push(planted+" of "+trees.length+" planted · "+mature+" mature · "+ripe+" ready to pick.");
+          if(!farmhouse)info.push("Build a nearby farmhouse.");
+          else if(!count)info.push("Assign farmers to the farmhouse.");
+          else if((ripe || planted<trees.length) && !current.tasks.size)info.push("Waiting for a free farmer and a clear route.");
+          if(!ripe && Number.isFinite(next)){
+            const days=Math.ceil(next-manager.tick);
+            info.push("Next harvest in "+days+(days===1 ? " day." : " days."));
+          }
+          if(produce)info.push(produce+" "+kind.product+" awaiting collection. "+(bin ? "Delivering to granary #"+bin.id+"." : "Needs a reachable granary with space."));
+          if(delivered)info.push(delivered+" "+kind.product+" delivered in total.");
+        }
+        const snapshot=[current.crop,current.stage,farmhouse?.id,count,...info].join("/");
+        if(snapshot!==previous){
+          stage.textContent=current.stage;
+          crop.disabled=!!produce;
+          farm.textContent=farmhouse ? "#"+farmhouse.id+" · "+count+(count===1 ? " worker" : " workers") : "Missing";
+          season.textContent=kind ? kind.years+" years to maturity · "+kind.yield+" "+kind.product+" per mature tree · Pick "+MONTHS[kind.month-1].name+"–"+MONTHS[kind.month].name+" each year." : "Farmers plant saplings and carry the fruit to a granary.";
+          work.textContent=info.join(" ");
+          previous=snapshot;
+        }
+      } else if (isForest(current)) {
         const {vacant,growing,mature,felled,next}=woodlotSummary(current,manager.tick);
         const village=manager.population?.near((current.u0+current.u1)/2,(current.v0+current.v1)/2);
         const staffed=type=>village?.sites.some(s=>s.type===type&&!s.construction&&s.workerCount&&!s.productionPaused);
@@ -361,7 +401,10 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
         }
         marker.hidden=false;
         let text;
-        if (isForest(field)) {
+        if (isOrchard(field)) {
+          const label=FRUIT[field.crop]?.name;
+          text=(lod===0 ? field.name+" · " : "")+(label ? label+" · "+field.stage : "Choose fruit");
+        } else if (isForest(field)) {
           const {mature}=woodlotSummary(field,manager.tick);
           text=(lod===0?field.name:"Forestry")+" · "+mature+"/"+field.trees.length+" mature";
         } else if (isGarden(field)) {

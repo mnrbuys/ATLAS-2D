@@ -1,3 +1,4 @@
+import { FRUIT_GOODS } from "./Orchards.js";
 import { assignCongregations } from "./Churches.js";
 import { advanceConstruction, WORKSHOP } from "./Construction.js";
 import { BUILDINGS } from "./BuildingManager.js";
@@ -33,7 +34,7 @@ export const ALE_SERVINGS = 8;
 export const SETTLER_PROVISION_DAYS = 3 * DAYS_PER_MONTH;
 export const SETTLER_GRACE_DAYS = YEAR;
 // Vegetables come from house gardens and are kept in the house itself.
-const FOOD = ["Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Milk", "Vegetables"];
+const FOOD = [...FRUIT_GOODS,"Bread", "Fish", "Smoked Fish", "Game", "Cheese", "Meat", "Raw Milk", "Vegetables"];
 const SKILLS = ["Unskilled", "Skilled", "Highly skilled"];
 const TRADES = {
   "builders-workshop":"Builder",

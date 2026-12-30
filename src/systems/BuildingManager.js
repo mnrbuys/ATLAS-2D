@@ -1,3 +1,4 @@
+import { FRUIT_GOODS } from "./Orchards.js";
 import { churches, churchCatalog } from "./Churches.js";
 import { homes, housingCatalog, houseMaterials } from "./Housing.js";
 import { unload } from "./Shipping.js";
@@ -92,7 +93,8 @@ const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120,"small-h
 const STOCKS={tavern:{Ale:5}};
 // Products brought in by pasture and field workers, outside timed recipes.
 // Keep food grain and carcasses in their dedicated stores.
-const COLLECTABLE={barn:["Wool","Hides"],granary:["Flax"],"small-granary":["Flax"]};
+const GRANARY_GOODS=["Flax",...FRUIT_GOODS];
+const COLLECTABLE={barn:["Wool","Hides"],granary:GRANARY_GOODS,"small-granary":GRANARY_GOODS};
 const FARMHOUSE_WORKERS=new Map([["farmhouse",4],["small-farmhouse",2]]);
 export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,category,width,height,appearance,role,constraint,inputs,outputs,inputMode])=>[id,{
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
