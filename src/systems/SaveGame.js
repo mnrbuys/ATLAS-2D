@@ -213,7 +213,7 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
   fields.starterHerds = [...(save.starterHerds ?? [])];
   for (const plot of save.fields) {
     const house = plot.house !== null && plot.house !== undefined ? sites[plot.house] ?? null : null;
-    const field = fields.create(shapeFromPoly(plot.poly), pastureKind(plot.pastureType), undefined, house);
+    const field = fields.create(shapeFromPoly(plot.poly), pastureKind(plot.pastureType), undefined, house, true);
     if (!field) { problems.push((plot.name ?? "A field") + " could not be laid out again."); continue; }
     for (const key of FIELD_STATE) if (plot[key] !== null && plot[key] !== undefined) field[key] = clone(plot[key]);
     if (field.pastureType===WOODLOT && !plot.scattered && plot.trees)

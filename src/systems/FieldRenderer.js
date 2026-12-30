@@ -1,3 +1,5 @@
+import { ORCHARD } from "./Orchards.js";
+import { updateOrchard } from "../render/orchard-art.js";
 import { WOODLOT } from "./Forestry.js";
 import { updateWoodlot } from "../render/woodlot.js";
 import { TextureBudget, TextureCache } from "../render/texture-budget.js";
@@ -139,7 +141,7 @@ function buildView(pixi, field, lod, frost, autumn, season, terrain, waterways, 
     return makeFieldSurface(plot,frost,soil,terrain,waterways,season,lod,
       stage === "Ripe" ? 1 : growth,wind && !field.pass);
   }
-  if (pasture || field.stage === "Unplowed") {
+  if (pasture || field.pastureType===ORCHARD || field.stage === "Unplowed") {
     view = new pixi.Container();
   } else if (field.pass) {
     const after = surfaceFor(field.pass.to);
@@ -260,16 +262,18 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
         const [,south] = project(field.u1,field.v1);
         if (east+19<left || west-14>right || south+7<top || north-25>bottom) continue;
         wanted.add(field.id);
+        const orchard = field.pastureType===ORCHARD;
         const garden = field.pastureType === GARDEN, forest = field.pastureType === WOODLOT;
         const pasture=isPasture(field.pastureType), plan=forest ? {gates:[]} : gatePlan(field);
         const phase = garden ? gardenPhase(manager.tick) : null;
-        const growth = !forest && !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
-        const wind = !forest && !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
+        const growth = !orchard && !forest && !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
+        const wind = !orchard && !forest && !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
         // Hedges are re-cut when a building is placed or removed beside them.
         const cuts = garden || forest ? null : edgeCuts(field);
         const cutKey = cuts ? cuts.map(edge=>edge.map(t=>t.toFixed(4)).join(",")).join(";") : "";
         // A pasture is redrawn when an animal is born or grows a stage.
         const key = (garden ? [GARDEN,gardenTier(field.house),phase,frost,plan.key]
+          : orchard ? [ORCHARD,field.crop,frost,plan.key,cutKey,buildings.length]
           : forest ? [WOODLOT,season,buildings.length]
           : pasture ? [field.pastureType,frost,plan.key,cutKey,herdKey(field,manager.tick,lod)]
           : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key,cutKey]).join("/");
@@ -287,16 +291,17 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
           cached = {key,pass:field.pass,view};
           entry.views.set(lod,cached);
         }
+        if (orchard && updateOrchard(pixi,cached.view,field,manager.tick,frost,lod,herdCache,memory,buildings)) changed=true;
         if (forest && updateWoodlot(pixi,cached.view,field,manager.tick,season,lod,herdCache,memory,buildings)) changed=true;
         if (pasture && updatePasture(pixi,cached.view,field,lod,frost,manager.tick,camera.reducedMotion)) changed = true;
-        if (!forest && !pasture && !garden && updateHarvest(pixi,cached.view,field,lod)) changed = true;
+        if (!orchard && !forest && !pasture && !garden && updateHarvest(pixi,cached.view,field,lod)) changed = true;
         if (cached.view.paintWork?.()) {
           cached.view.texture.source.update();
           changed = true;
         }
         if (entry.shown !== cached.view) {
           if (entry.shown) detach(entry.shown);
-          if(pasture||forest)for(const [otherLOD,other] of entry.views){
+          if(pasture||forest||orchard)for(const [otherLOD,other] of entry.views){
             if(otherLOD!==lod){release(other.view,memory);entry.views.delete(otherLOD);}
           }
           layer.addChild(cached.view);

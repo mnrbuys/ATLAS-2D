@@ -106,7 +106,7 @@ function haul(task, path, days, capacity) {
   task.cancel();
 }
 
-// Collect producer outputs and designated non-food goods from barns and granaries.
+// Collect producer outputs and designated crops and animal products from barns and granaries.
 function collectForStore(worker, site, sites, defs, capacity, inFlight, path, ledger) {
   const room = capacity - total(site.inventory.output) - inFlight.reduce((n, task) => n + task.want, 0);
   if (room < 1) return false;

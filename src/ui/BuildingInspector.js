@@ -223,10 +223,10 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const state = store ? (!selected.workerCount ? "Assign a worker to collect goods."
         : used(selected.inventory.output) >= capacity ? "Storehouse full" : "Ready to collect surplus goods")
       : limited && !selected.productionPaused ? "Village limit · Production resumes when a full batch fits."
-      : farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field to start farming.", garden].filter(Boolean).join(" · ")
+      : farm ? [plots.map(f=>f.name+" · "+(isResting(f) ? "Fallow" : f.stage)).join(" / ") || "Designate a nearby field or orchard to start farming.", garden].filter(Boolean).join(" · ")
       : barn ? "Herdsmen bring grain to pastures, shear mature sheep for wool and return with hides and carcasses from surplus livestock."
       : tavern ? tavernStatus(selected, population?.forSite(selected))
-      : grain ? "Farmers deliver harvested crops here."
+      : grain ? "Farmers deliver grain, flax and orchard fruit here."
       : home ? garden || "No garden yet. Use Draw plot to lay one out beside the house and grow Vegetables." : productionStatus(selected, sources);
     const {input, output} = selected.inventory;
     const key = JSON.stringify([selected.id, input, output, state, selected.workRate, !!selected.garden, !!selected.productionPaused]);
@@ -239,7 +239,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     el("input").closest("section").hidden = store || grain || home || barn;
     el("output").closest("section").hidden = tavern;
     el("output-label").textContent = isHarbourWarehouse(selected) ? "Shipping cargo" : store ? "Stored goods" : grain ? "Stored crops" : home ? "Household stores" : "Outputs";
-    el("production-title").textContent = store ? "Storage" : farm ? "Assigned fields" : barn ? "Husbandry" : tavern ? "Ale cellar" : grain ? "Storage" : home ? "Household" : "Production";
+    el("production-title").textContent = store ? "Storage" : farm ? "Fields and orchards" : barn ? "Husbandry" : tavern ? "Ale cellar" : grain ? "Storage" : home ? "Household" : "Production";
     el("recipe").hidden = store || farm || grain || home || tavern || barn;
     el("state").textContent = recipe && selected.type!=="logging-camp" && !limited && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;

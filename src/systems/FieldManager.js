@@ -1,3 +1,4 @@
+import { ORCHARD, FRUIT, orchardPlan, prepareOrchard } from "./Orchards.js";
 import { drawPlacementGrid } from "../render/placement-grid.js";
 import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { clamp } from "../math.js";
@@ -16,7 +17,7 @@ import { coversField, fieldPoly, constrain, fieldCells, fieldContains, fieldOver
 
 const MIN_CELLS = 4;
 const MAX_SIDE = 10;
-const FARMHOUSE_REQUIRED = "Build a nearby Small Farmhouse or Farmhouse under Construct → Farming & Food before assigning a field.";
+const FARMHOUSE_REQUIRED = "Build a nearby Small Farmhouse or Farmhouse under Construct → Farming & Food before assigning a field or orchard.";
 const BARN_REQUIRED = "Build a Barn under Construct → Livestock before designating a pasture.";
 export const PASTURE_TYPES = Object.freeze({pasture:"Unassigned", "cow-pasture":"Cattle", "sheep-pasture":"Sheep"});
 
@@ -30,7 +31,7 @@ export const CROPS = Object.freeze({
 });
 
 const hasBarn = town => buildings.some(b => b.npcTown === town && !b.construction && b.type === "barn");
-const plotName = type => type === WOODLOT ? "Forestry plot #" : type === GARDEN ? "Garden #" : type ? "Pasture #" : "Field #";
+const plotName = type => type === ORCHARD ? "Orchard #" : type === WOODLOT ? "Forestry plot #" : type === GARDEN ? "Garden #" : type ? "Pasture #" : "Field #";
 
 // Ambient town plots follow the crop calendar without dispatching workers.
 function townCrop(field,tick) {
@@ -117,13 +118,14 @@ export class FieldManager extends EventTarget {
   }
 
   // `house` is only used for gardens, which must be laid against it.
-  validate(shape, pastureType = null, editing = null, town, house = null) {
+  validate(shape, pastureType = null, editing = null, town, house = null, restoring = false) {
     const {u0, v0, u1, v1} = shape;
     const garden = pastureType === GARDEN;
     if (!garden && pastureType !== WOODLOT) {
-      if (!pastureType && !town && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
+      // An established orchard survives the loss of its farmhouse, including on reload.
+      if ((!pastureType || (pastureType===ORCHARD && !restoring)) && !town && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
       // Livestock need a barn for shelter and fodder before any pasture is laid out.
-      if (pastureType && !hasBarn(town)) return BARN_REQUIRED;
+      if (pastureType && pastureType!==ORCHARD && !hasBarn(town)) return BARN_REQUIRED;
     }
     if (u0 < 0 || v0 < 0 || u1 > MAP_WIDTH || v1 > MAP_HEIGHT) return "The plot must stay inside the map.";
     if (shape.poly) {
@@ -174,9 +176,9 @@ export class FieldManager extends EventTarget {
     return this.#staticReasons.get(key);
   }
 
-  create(shape, pastureType = null, townPlot, house = null) {
-    if (pastureType !== null && pastureType !== GARDEN && pastureType !== WOODLOT && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
-    if (this.validate(shape,pastureType,null,townPlot?.npcTown,house)) return null;
+  create(shape, pastureType = null, townPlot, house = null, restoring = false) {
+    if (pastureType !== null && pastureType !== ORCHARD && pastureType !== GARDEN && pastureType !== WOODLOT && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
+    if (this.validate(shape,pastureType,null,townPlot?.npcTown,house,restoring)) return null;
     while (this.fields.some(field => field.id === this.#nextId)) this.#nextId++;
     const id = this.#nextId++;
     const field = {...geometry(shape), id,
@@ -195,9 +197,14 @@ export class FieldManager extends EventTarget {
     } else if (townPlot) {
       field.npcTown = townPlot.npcTown;
       if (!pastureType) townCrop(field,this.tick);
-    } else if (!pastureType) {
+    } else if (!pastureType || pastureType===ORCHARD) {
       field.farmhouse = this.farmhouse(shape);
       initFarm(field);
+      if(pastureType===ORCHARD){
+        field.trees=orchardPlan(field);
+        field.crop="";
+        field.stage="Choose fruit";
+      }
     }
     this.fields.push(field);
     this.dispatchEvent(new CustomEvent("footprintchange", {detail: field}));
@@ -264,6 +271,19 @@ export class FieldManager extends EventTarget {
     return moveHerd(from,to,count,this.tick);
   }
 
+  chooseFruit(field, crop) {
+    if (field.pastureType!==ORCHARD || !this.fields.includes(field) || field.npcTown ||
+        !Object.hasOwn(FRUIT,crop) || field.crop===crop || field.produce) return false;
+    cancelFieldWork(field);
+    field.crop=crop;
+    field.product=FRUIT[crop].product;
+    field.delivered=0;
+    field.trees=orchardPlan(field);
+    field.orchardCheckAt=0;
+    prepareOrchard(field,this.tick);
+    return true;
+  }
+
   changeCrop(field, crop) {
     if (field.npcTown || field.pastureType || field.produce || field.stage === "Harvesting" ||
         !Object.hasOwn(CROPS,crop) || field.crop === crop) return;
@@ -282,7 +302,7 @@ export class FieldManager extends EventTarget {
   demolish(field) {
     const index = this.fields.indexOf(field);
     if (index < 0) return;
-    if (!field.pastureType && !field.npcTown) cancelFieldWork(field);
+    if (!field.npcTown && (!field.pastureType || field.pastureType===ORCHARD)) cancelFieldWork(field);
     if(field.pastureType===WOODLOT)cancelForestry(field);
     field.feedTask?.cancel();
     if (field.house?.garden === field) delete field.house.garden;
@@ -312,7 +332,7 @@ export class FieldManager extends EventTarget {
         tendGarden(field,tick-this.tick,this.tick,this.population);
         continue;
       }
-      if (field.pastureType) {
+      if (field.pastureType && field.pastureType!==ORCHARD) {
         pastures.push(field);
         continue;
       }
@@ -326,7 +346,8 @@ export class FieldManager extends EventTarget {
       const manual = field.crop === "fallow";
       const rate = manual || resting ? .16 : ["Sown","Growing"].includes(field.stage) ? -.073 : 0;
       prepareField(field,CROPS[field.crop],this.tick,village,this.path);
-      field.fertility = clamp(field.fertility + (tick-this.tick)*rate,0,resting && !manual ? RECOVERY_TARGET : 100);
+      if (field.pastureType!==ORCHARD)
+        field.fertility = clamp(field.fertility + (tick-this.tick)*rate,0,resting && !manual ? RECOVERY_TARGET : 100);
       if (!village || !field.farmhouse) continue;
       if (!jobs.has(field.farmhouse)) jobs.set(field.farmhouse,{village,plots:[]});
       jobs.get(field.farmhouse).plots.push(field);
@@ -365,8 +386,8 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   // The house a garden is being laid out for.
   let house = null;
 
-  button.setAttribute("aria-label","Fields, pastures and forestry");
-  button.title = "Fields, pastures and forestry";
+  button.setAttribute("aria-label","Fields, orchards, pastures and forestry");
+  button.title = "Fields, orchards, pastures and forestry";
   button.setAttribute("aria-haspopup","dialog");
   button.setAttribute("aria-controls","assign-field");
   const chooser = document.createElement("dialog");
@@ -380,7 +401,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   choices.className = "build-actions";
   choices.style.flexWrap = "wrap";
   chooser.append(heading,choices);
-  for (const [type,text] of [[null,"Field"],["pasture","Pasture"],[WOODLOT,"Forestry"]]) {
+  for (const [type,text] of [[null,"Field"],[ORCHARD,"Orchard"],["pasture","Pasture"],[WOODLOT,"Forestry"]]) {
     const option = document.createElement("button");
     option.type = "button";
     option.textContent = text;
@@ -475,6 +496,10 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     previewKey = key;
     preview = shape;
     invalid = shape ? manager.validate(shape,pastureType,editing,undefined,house) : "";
+    if (pastureType===ORCHARD && shape){
+      const n=invalid ? 0 : orchardPlan(shape).length;
+      status.textContent=invalid || n+(n===1 ? " fruit tree" : " fruit trees")+" · Choose a variety after placement.";
+    }
     if (pastureType===WOODLOT && shape) {
       if (invalid) status.textContent=invalid;
       else {
@@ -520,6 +545,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     status.textContent = message || (active ? (house ? GARDEN_IDLE : IDLE) : "");
     // Say up front when a pasture cannot be laid out yet.
     if(active && !message && pastureType===WOODLOT)status.textContent="Forestry · Up to "+MAX_WOODLOT_CELLS+" cells. "+IDLE;
+    else if(active && !message && pastureType===ORCHARD)status.textContent="Orchard · Draw near a farmhouse. "+IDLE;
     else if (active && !message && pastureType && pastureType !== GARDEN && !hasBarn()) status.textContent = BARN_REQUIRED;
   }
   function fail(reason) {
