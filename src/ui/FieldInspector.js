@@ -285,9 +285,9 @@ export function createFieldInspector(panel, manager, signs, fieldTool) {
         }
       } else if (isGarden(current)) {
         const status = gardenStatus(current,manager.tick,manager.population);
-        const snapshot = [status.phase,status.text,current.harvested ?? 0].join("/");
+        const snapshot = [status.tier,status.phase,status.text,current.harvested ?? 0].join("/");
         if (snapshot !== previous) {
-          stage.textContent = status.phase;
+          stage.textContent = status.style + " · Tier " + status.tier + " · " + status.phase;
           work.textContent = status.text + (current.harvested ? ` · ${current.harvested} gathered so far.` : ".");
           season.textContent = GARDEN_SEASON;
           previous = snapshot;

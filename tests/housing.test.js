@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { gardenStatus } from "../src/systems/Gardens.js";
+import { gardenLayout } from "../src/render/garden-art.js";
+import { gardenFenceGate } from "../src/render/garden-gate-location.js";
+import { fieldPoly } from "../src/systems/field-shape.js";
 import { Biome } from "../src/config.js";
 import { BUILDINGS, BuildingManager, buildingFootprint, entranceEdge } from "../src/systems/BuildingManager.js";
 import { FieldManager } from "../src/systems/FieldManager.js";
@@ -254,4 +258,64 @@ test("one firewood heats a whole townhouse for four winter days",()=>{
   assert.ok(residents.every(p=>p.coldDays===0));
   heatHouseholds(v,4);
   assert.ok(residents.every(p=>p.coldDays===1));
+});
+
+test("the same garden changes style only at handover and retains its gate and harvest across saves",()=>{
+  const game=town(),{home,fields,buildings,stock}=game;
+  const garden=fields.create({u0:4,v0:4.375,u1:5,v1:5.125},"garden",undefined,home);
+  Object.assign(garden,{care:.75,stock:.625,harvested:9});
+  home.inventory.output.Vegetables=5;
+  const gate=gardenFenceGate(garden,home).gate;
+  const outline=fieldPoly(garden);
+  const check=(plot,tier)=>{
+    const layout=gardenLayout(plot,plot.house,1);
+    assert.equal(layout.tier,tier);
+    assert.equal(gardenStatus(plot,0).tier,tier);
+    assert.deepEqual(layout.polygon,outline);
+    assert.deepEqual(gardenFenceGate(plot,plot.house).gate,gate);
+    assert.deepEqual([plot.care,plot.stock,plot.harvested,plot.house.inventory.output.Vegetables],[.75,.625,9,5]);
+    if(tier===1)assert.ok(layout.rows.length);
+    if(tier===2)assert.ok(layout.beds.length && !layout.ornament);
+    if(tier===3){
+      assert.equal(layout.beds.length,4);
+      assert.equal(layout.paths.length,2);
+      assert.deepEqual(layout.ornament,[4.5,4.75]);
+    }
+  };
+  check(garden,1);
+  assert.ok(buildings.upgradeHouse(home));
+  run(game,2);
+  check(garden,1);
+  run(game,10);
+  check(garden,2);
+  assert.ok(buildings.upgradeHouse(home));
+  assert.ok(buildings.cancelUpgrade(home));
+  check(garden,2);
+  Object.assign(stock,{"Cut Stone":2,"Wooden Furniture":2});
+  assert.ok(buildings.upgradeHouse(home));
+  run(game,3);
+  const copy=reload(game);
+  const saved=copy.fields.fields[0];
+  check(saved,2);
+  run(copy,15);
+  check(saved,3);
+  check(reload(copy).fields.fields[0],3);
+});
+
+test("new gardens follow the finished timber or stone house, including small and concave plots",()=>{
+  for(const def of Object.values(BUILDINGS).filter(b=>b.housingTier>=2)){
+    const {buildings,fields}=world();
+    const house=buildings.create(def.id,4,4);
+    const v=house.v1;
+    const small=fields.create({u0:4,v0:v,u1:4.25,v1:v+.25},"garden",undefined,house);
+    assert.ok(small);
+    const layout=gardenLayout(small,house,3);
+    assert.equal(layout.tier,def.housingTier);
+    assert.ok(layout.beds.length);
+    assert.equal(layout.ornament,null);
+    const poly=[[4,v],[5,v],[5,v+.25],[4.25,v+.25],[4.25,v+.75],[4,v+.75]];
+    const irregular=gardenLayout({poly},house,3);
+    assert.equal(irregular.ornament,null);
+    assert.deepEqual(irregular.polygon,poly);
+  }
 });
