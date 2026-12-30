@@ -50,7 +50,8 @@ const catalog = [
   ["dairy","Dairy","livestock",4,4,"cottage","Food Production",null,{"Raw Milk":2},{Cheese:1}],
   ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Carcasses:1},{Meat:4}],
   ["tannery","Tannery","livestock",5,6,"yard","Mid Production",null,{Hides:2},{Leather:1}],
-  ["logging-camp","Logging Camp","wood",5,5,"yard","Extraction","wood",{},{Logs:2}],
+  ["forester","Forester’s Lodge","wood",4,5,"yard","Forestry"],
+  ["logging-camp","Logging Camp","wood",5,5,"yard","Extraction",null,{},{Logs:4}],
   ["firewood-yard","Firewood Yard","wood",5,5,"yard","Mid Production",null,{Logs:2},{Firewood:8}],
   ["sawyer-yard","Sawyer Yard","wood",5,6,"yard","Mid Production",null,{Logs:2},{Planks:3}],
   ["charcoal-burner","Charcoal Burner","wood",4,4,"kiln","Mid Production",null,{Logs:2},{Charcoal:2}],
@@ -102,7 +103,7 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   seats:id==="school"?8:0,
   // Waterfront works are infrastructure: nobody is employed on a bare quay.
   // A barn keeps one herdsman.
-  workerCapacity:role==="Housing"||role==="Harbour"?0:(id==="builders-workshop"||id==="harbour-warehouse")?3:id==="barn"?1:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
+  workerCapacity:role==="Housing"||role==="Harbour"?0:(id==="builders-workshop"||id==="harbour-warehouse")?3:id==="forester"?2:id==="barn"?1:FARMHOUSE_WORKERS.get(id)??(outputs?2:1),
   // Quays and jetties tile the grid, so they only turn in 90° steps.
   squareOnly:constraint==="waterfront",
 }])));
@@ -267,6 +268,11 @@ export function productionStatus(building, sources=[]){
     return building.type===QUAY?"Open · Line up three quays beside open water to form a berth":"Open · No clear water alongside for a berth";
   }
   const {recipe,capacity}=BUILDINGS[building.type];
+  if(building.type==="forester"||building.type==="logging-camp"){
+    if(building.productionPaused)return building.type==="forester"?"Planting paused":"Logging paused";
+    if(!building.workerCount)return "Assign workers.";
+    return building.forestStatus ?? "Designate a forestry plot in this settlement.";
+  }
   if(isHarbourWarehouse(building))return "Shipping cargo · "+total(building.inventory.output)+" / "+capacity;
   if(!recipe)return "No production recipe";
   if(building.productionPaused)return "Paused · "+Math.floor(building.progress/recipe.days*100)+"%";
@@ -281,7 +287,10 @@ export function productionStatus(building, sources=[]){
   }
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";
 }
-const HINTS={water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint.",
+const HINTS={
+  forester:"Plants and replants forestry plots. Draw one with the field tool.",
+  "logging-camp":"Woodcutters fell mature trees in nearby forestry plots.",
+  water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint.",
   [QUAY]:"Dry ground or water. Neighbouring quays join into one deck; three in a line beside open water make a berth.",
   "wooden-jetty":"Runs from the bank or a quay out over the water, with a berth along each side.",
   saltern:"Needs a footprint edge on the coast or an estuary.",
@@ -551,7 +560,7 @@ export class BuildingManager extends EventTarget {
   // Inputs can no longer be added by hand; workers must fetch real stock.
   stockBatch(){return false;}
   setProductionPaused(building, paused){
-    if(!building || building.construction || building.npcTown || !BUILDINGS[building.type]?.recipe || !this.buildings.includes(building))return false;
+    if(!building || building.construction || building.npcTown || (!BUILDINGS[building.type]?.recipe && building.type!=="forester") || !this.buildings.includes(building))return false;
     building.productionPaused=Boolean(paused);
     return true;
   }
@@ -601,6 +610,8 @@ export class BuildingManager extends EventTarget {
     }
     for(const building of this.buildings){
       if(building.construction || !building.workRate || building.type==="builders-workshop")continue;
+      // Forest labour and log handover are advanced with the plots.
+      if(building.type==="logging-camp"||building.type==="forester")continue;
       const def=BUILDINGS[building.type],{recipe,capacity}=def;
       if(!recipe){
         if(def.stocks&&!carried&&!building.npcTown)this.#restock(building,def);

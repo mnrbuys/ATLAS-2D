@@ -31,6 +31,7 @@ const plans = {
   dairy:[hall([.12,.12,.72,.64],5.4,4.2)],
   butcher:[hall([.08,.08,.9,.64],6,4.6,{plinth:.9})],
   tannery:[hall([.06,.06,.5,.42],4.8,4,{boards:true,alongT:true})],
+  forester:[hall([.12,.07,.82,.5],4.7,4.2,{alongT:true,boards:true})],
   "logging-camp":[hall([.08,.08,.44,.42],4.2,3.8,{boards:true})],
   "sawyer-yard":[hall([.06,.06,.5,.36],4,1.5,{open:true})],
   "charcoal-burner":[hall([.08,.1,.32,.34],2.1,2.6,{hip:true,boards:true})],

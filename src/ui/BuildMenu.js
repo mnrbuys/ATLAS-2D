@@ -100,7 +100,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
           + (entry.workerCapacity ? ` · ${entry.workerCapacity} worker${entry.workerCapacity === 1 ? "" : "s"}` : "")
           + (entry.category === "harbour" && entry.role === "Storage" ? " · " + entry.capacity + " units" : "")
           + (entry.seats ? ` · ${entry.seats} pupils` : "")
-          + (entry.constraint ? " · " + placementHint(entry.id) : "")
+          + ((entry.constraint || entry.id==="forester" || entry.id==="logging-camp") ? " · " + placementHint(entry.id) : "")
         : `Houses ${occupancy} people`;
       item.append(name, description);
       item.addEventListener("click", () => start(entry));

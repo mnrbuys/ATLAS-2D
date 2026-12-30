@@ -3,7 +3,9 @@ import { DAYS_PER_MONTH, MONTHS_PER_YEAR } from "./Calendar.js";
 import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
-import { buildings, nearestFarmhouse } from "./BuildingManager.js";
+import { WOODLOT, MAX_WOODLOT_CELLS, plantingSite, plantingPlan, cancelForestry, workForestry } from "./Forestry.js";
+import { stockRoom } from "./ResourceEconomy.js";
+import { BUILDINGS, buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { GARDEN, GARDEN_MAX_CELLS, gardenReason, tendGarden } from "./Gardens.js";
 import { supplyPastures } from "./PastureWork.js";
 import { moveHerd, stockPasture, tendPastures } from "./Livestock.js";
@@ -27,7 +29,7 @@ export const CROPS = Object.freeze({
 });
 
 const hasBarn = town => buildings.some(b => b.npcTown === town && !b.construction && b.type === "barn");
-const plotName = type => type === GARDEN ? "Garden #" : type ? "Pasture #" : "Field #";
+const plotName = type => type === WOODLOT ? "Forestry plot #" : type === GARDEN ? "Garden #" : type ? "Pasture #" : "Field #";
 
 // Ambient town plots follow the crop calendar without dispatching workers.
 function townCrop(field,tick) {
@@ -116,7 +118,7 @@ export class FieldManager extends EventTarget {
   validate(shape, pastureType = null, editing = null, town, house = null) {
     const {u0, v0, u1, v1} = shape;
     const garden = pastureType === GARDEN;
-    if (!garden) {
+    if (!garden && pastureType !== WOODLOT) {
       if (!pastureType && !town && !this.farmhouse(shape)) return FARMHOUSE_REQUIRED;
       // Livestock need a barn for shelter and fodder before any pasture is laid out.
       if (pastureType && !hasBarn(town)) return BARN_REQUIRED;
@@ -132,12 +134,14 @@ export class FieldManager extends EventTarget {
     const cells = fieldCells(shape);
     if (cells.length < MIN_CELLS || u1-u0 < 2*PLACEMENT_CELL_SIZE || v1-v0 < 2*PLACEMENT_CELL_SIZE)
       return "Use at least 2 × 2 cells.";
+    if (pastureType===WOODLOT && cells.length>MAX_WOODLOT_CELLS)
+      return "Forestry plots are limited to "+MAX_WOODLOT_CELLS+" cells.";
     if (garden) {
       const reason = gardenReason(shape, cells, house, this.fields, editing);
       if (reason) return reason;
     }
     for (const [u,v] of cells) {
-      const reason = this.cellReason(u,v,editing,Boolean(town));
+      const reason = this.cellReason(u,v,editing,Boolean(town),pastureType);
       if (reason) return reason;
     }
     return "";
@@ -145,18 +149,20 @@ export class FieldManager extends EventTarget {
 
   // A blocked cell is independent of plot size and village prerequisites.
   // Use this for both the red overlay and the final placement decision.
-  cellReason(u,v,editing = null, cleared = false) {
+  cellReason(u,v,editing = null, cleared = false, type = null) {
     if (u < 0 || v < 0 || u >= MAP_WIDTH || v >= MAP_HEIGHT) return "The plot must stay inside the map.";
     if (this.fields.some(field => field !== editing && fieldHasCell(field,u,v)))
-      return "That area overlaps a designated field, pasture or garden.";
+      return "That area overlaps another plot.";
     if (this.#buildingOverlap({u0:u, v0:v, u1:u+PLACEMENT_CELL_SIZE, v1:v+PLACEMENT_CELL_SIZE}))
       return "That area overlaps a building.";
     const x = Math.floor(u), y = Math.floor(v);
     const index = this.terrain.index(x,y);
     if (!this.terrain.land[index] || this.terrain.estuary[index] || this.terrain.lake?.[index]
-      || (!this.#occupiedCell && this.terrain.channel[index])) return "Fields and pastures need dry land.";
+      || (!this.#occupiedCell && this.terrain.channel[index])) return "Plots need dry land.";
     // Existing town cropland is already cleared when the forest is painted.
     if (!cleared && WOODLAND_BIOMES.has(this.terrain.biomeAt(x,y))) return "Choose open ground outside dense woodland.";
+    if (type===WOODLOT && !plantingSite(this.terrain,u,v))
+      return "Plant on open grassland, meadows, downs, heath or moorland.";
     if (!this.#occupiedCell) return "";
     const key = (v * MAP_WIDTH * PLACEMENT_CELLS_PER_TILE + u) * PLACEMENT_CELLS_PER_TILE;
     if (!this.#staticReasons.has(key)) {
@@ -167,7 +173,7 @@ export class FieldManager extends EventTarget {
   }
 
   create(shape, pastureType = null, townPlot, house = null) {
-    if (pastureType !== null && pastureType !== GARDEN && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
+    if (pastureType !== null && pastureType !== GARDEN && pastureType !== WOODLOT && !Object.hasOwn(PASTURE_TYPES,pastureType)) return null;
     if (this.validate(shape,pastureType,null,townPlot?.npcTown,house)) return null;
     while (this.fields.some(field => field.id === this.#nextId)) this.#nextId++;
     const id = this.#nextId++;
@@ -175,6 +181,7 @@ export class FieldManager extends EventTarget {
       name: townPlot?.name ?? plotName(pastureType) + id,
       crop: townPlot?.crop ?? "fallow", stage: "Unplowed", fertility: 100};
     if (pastureType) field.pastureType = pastureType;
+    if (pastureType===WOODLOT) field.trees=plantingPlan(field,this.terrain);
 
     if (Object.hasOwn(PASTURE_TYPES,pastureType)) this.stock(field,townPlot?.npcTown);
     if (pastureType === GARDEN) {
@@ -274,6 +281,7 @@ export class FieldManager extends EventTarget {
     const index = this.fields.indexOf(field);
     if (index < 0) return;
     if (!field.pastureType && !field.npcTown) cancelFieldWork(field);
+    if(field.pastureType===WOODLOT)cancelForestry(field);
     field.feedTask?.cancel();
     if (field.house?.garden === field) delete field.house.garden;
     field.slaughterTask?.cancel();
@@ -287,8 +295,16 @@ export class FieldManager extends EventTarget {
     // A garden goes with its house.
     for (const field of this.fields.filter(f => f.pastureType === GARDEN && !buildings.includes(f.house)))
       this.demolish(field);
-    const jobs = new Map(), pastures = [];
+    const jobs = new Map(), woodlots=new Map(), pastures = [];
     for (const field of this.fields) {
+      if (field.pastureType===WOODLOT) {
+        const village=this.population?.near((field.u0+field.u1)/2,(field.v0+field.v1)/2);
+        if(village){
+          if(!woodlots.has(village))woodlots.set(village,[]);
+          woodlots.get(village).push(field);
+        }
+        continue;
+      }
       if (field.pastureType === GARDEN) {
         tendGarden(field,tick-this.tick,this.tick,this.population);
         continue;
@@ -311,6 +327,10 @@ export class FieldManager extends EventTarget {
       if (!village || !field.farmhouse) continue;
       if (!jobs.has(field.farmhouse)) jobs.set(field.farmhouse,{village,plots:[]});
       jobs.get(field.farmhouse).plots.push(field);
+    }
+    for(const village of this.population?.villages??[]) {
+      const plots=woodlots.get(village)??[];
+      workForestry(village,plots,this.path,this.tick,tick,BUILDINGS,plots.length?stockRoom(village):null);
     }
     tendPastures(pastures,this.population,this.tick,tick);
     supplyPastures(pastures,this.population,this.path,this.tick,tick);
@@ -342,8 +362,8 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   // The house a garden is being laid out for.
   let house = null;
 
-  button.setAttribute("aria-label","Pastures/Fields");
-  button.title = "Pastures/Fields";
+  button.setAttribute("aria-label","Fields, pastures and forestry");
+  button.title = "Fields, pastures and forestry";
   button.setAttribute("aria-haspopup","dialog");
   button.setAttribute("aria-controls","assign-field");
   const chooser = document.createElement("dialog");
@@ -352,12 +372,12 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   chooser.setAttribute("aria-labelledby","assign-field-title");
   const heading = document.createElement("h2");
   heading.id = "assign-field-title";
-  heading.textContent = "Assign field";
+  heading.textContent = "Designate a plot";
   const choices = document.createElement("div");
   choices.className = "build-actions";
   choices.style.flexWrap = "wrap";
   chooser.append(heading,choices);
-  for (const [type,text] of [[null,"Field"],["pasture","Pasture"]]) {
+  for (const [type,text] of [[null,"Field"],["pasture","Pasture"],[WOODLOT,"Forestry"]]) {
     const option = document.createElement("button");
     option.type = "button";
     option.textContent = text;
@@ -379,6 +399,15 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
   document.body.append(chooser);
   // The building inspector asks for a garden through this event, so the
   // two tools stay independent of each other.
+  window.addEventListener("atlas:plant-forest",()=>{
+    if(chooser.open)chooser.close();
+    if(placing)setMode(false);
+    focus();
+    house=null;
+    pastureType=WOODLOT;
+    manager.select(null);
+    setMode(true);
+  });
   window.addEventListener("atlas:plant-garden", ({detail}) => tool.garden(detail));
 
   const IDLE = `Drag for a rectangle, or click corners for any shape. Sides run straight or at 45°.`;
@@ -443,6 +472,15 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     previewKey = key;
     preview = shape;
     invalid = shape ? manager.validate(shape,pastureType,editing,undefined,house) : "";
+    if (pastureType===WOODLOT && shape) {
+      if (invalid) status.textContent=invalid;
+      else {
+        const plan=plantingPlan(shape,manager.terrain);
+        const days=plan.map(t=>t.days);
+        const range=Math.min(...days)===Math.max(...days)?days[0]:Math.min(...days)+"–"+Math.max(...days);
+        status.textContent=fieldCells(shape).length+" / "+MAX_WOODLOT_CELLS+" cells · "+plan.length+" trees · "+range+" days to maturity";
+      }
+    }
     if (house && shape && !draft) status.textContent = invalid || (fieldCells(shape).length + " of " + GARDEN_MAX_CELLS + " cells · " + GARDEN_IDLE);
     if (editing) {
       save.disabled = !draft || !!invalid || sameLayout(editing,shape);
@@ -478,7 +516,8 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
     map.classList.toggle("field-corner-set",false);
     status.textContent = message || (active ? (house ? GARDEN_IDLE : IDLE) : "");
     // Say up front when a pasture cannot be laid out yet.
-    if (active && !message && pastureType && pastureType !== GARDEN && !hasBarn()) status.textContent = BARN_REQUIRED;
+    if(active && !message && pastureType===WOODLOT)status.textContent="Forestry · Up to "+MAX_WOODLOT_CELLS+" cells. "+IDLE;
+    else if (active && !message && pastureType && pastureType !== GARDEN && !hasBarn()) status.textContent = BARN_REQUIRED;
   }
   function fail(reason) {
     flashUntil = performance.now()+620;
@@ -763,7 +802,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
         context.fillStyle = flashUntil ? "#f1685170" : invalid ? "#d0a34e48" : "#cbd65d55";
         context.fill();
       }
-      drawPlacementGrid(context,camera,next,(u,v)=>manager.cellReason(u,v,editing));
+      drawPlacementGrid(context,camera,next,(u,v)=>manager.cellReason(u,v,editing,false,pastureType));
       if (editing) {
         context.beginPath();
         outline(editing);

@@ -53,6 +53,12 @@ export function createBuildingInspector(panel, manager, options = {}) {
   });
   const population = manager.fieldManager.population;
   const shipping = createShippingPanel(el, manager, population);
+  const plotButton = document.createElement("button");
+  plotButton.type="button";
+  plotButton.textContent="Draw forestry plot";
+  plotButton.hidden=true;
+  el("demolish").before(plotButton);
+  plotButton.addEventListener("click",()=>window.dispatchEvent(new Event("atlas:plant-forest")));
   // Houses: draw a garden plot, or jump to the one they already have.
   const gardenButton = document.createElement("button");
   gardenButton.type = "button";
@@ -108,6 +114,15 @@ export function createBuildingInspector(panel, manager, options = {}) {
       updateConstruction();
       return;
     }
+    if(selected.type==="forester") {
+      const state=productionStatus(selected);
+      if (previous===state) return;
+      previous=state;
+      productionButton.hidden=false;
+      productionButton.textContent=selected.productionPaused?"Resume planting":"Pause planting";
+      el("terrain").textContent=state;
+      return;
+    }
     if (isHarbourWarehouse(selected)) shipping(selected);
     if (isHarbourStructure(selected.type)) {
       el("terrain").textContent = productionStatus(selected);
@@ -151,7 +166,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     el("output-label").textContent = isHarbourWarehouse(selected) ? "Shipping cargo" : store ? "Stored goods" : grain ? "Stored crops" : home ? "Household stores" : "Outputs";
     el("production-title").textContent = store ? "Storage" : farm ? "Assigned fields" : barn ? "Husbandry" : tavern ? "Ale cellar" : grain ? "Storage" : home ? "Household" : "Production";
     el("recipe").hidden = store || farm || grain || home || tavern;
-    el("state").textContent = recipe && !limited && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
+    el("state").textContent = recipe && selected.type!=="logging-camp" && !limited && selected.workRate && !selected.productionPaused ? state + " · " + selected.workRate + "× output rate" : state;
     el("input-capacity").textContent = used(input) + " / " + capacity;
     el("output-capacity").textContent = home && !capacity ? String(used(output)) : used(output) + " / " + capacity;
     renderBuffer(el("input"), input, recipe?.inputs ?? stocks ?? {});
@@ -184,7 +199,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const stall = !selected?.npcTown && !building && selected?.type === "market-stall";
     el("canopy").hidden = !stall;
     el("shipping").hidden = !selected || !!selected.npcTown || building || !(isHarbourStructure(selected.type) || isHarbourWarehouse(selected));
-    el("production").hidden = isHarbourStructure(selected?.type) || !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
+    plotButton.hidden=building || !!selected?.npcTown || !["forester","logging-camp"].includes(selected?.type);
+    el("production").hidden = selected?.type==="forester" || isHarbourStructure(selected?.type) || !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
     syncGardenButton();
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];
@@ -197,7 +213,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     el("coordinates").textContent = "Tile " + tileU + ", " + tileV
       + " · Cell " + cell(u0 - tileU) + ", " + cell(v0 - tileV)
       + " · " + (u1 - u0) * PLACEMENT_CELLS_PER_TILE + " × " + (v1 - v0) * PLACEMENT_CELLS_PER_TILE + " cells";
-    el("recipe").textContent = recipe
+    el("recipe").textContent = selected.type==="logging-camp" ? "1 mature tree → "+recipe.outputs.Logs+" Logs" : recipe
       ? (describe(recipe.inputs) || "Local resources") + " → " + describe(recipe.outputs) + " · " + recipe.days + " days"
       : "No recipe assigned";
     previous = "";

@@ -6,7 +6,7 @@ import { BUILDINGS } from "../systems/BuildingManager.js";
 
 export function cartCargo(task) {
   if(!task||task.slaughter||task.unloading||!task.action?.startsWith("Carrying"))return null;
-  let load=(task.haul||task.feed)?task.load:task.field&&task.bin&&!task.row?Math.min(6,task.field.produce):0;
+  let load=(task.haul||task.feed||task.forestry)?task.load:task.field&&task.bin&&!task.row?Math.min(6,task.field.produce):0;
   const capacity=BUILDINGS[task.bin?.type]?.capacity;
   if(task.field&&Number.isFinite(capacity)&&task.bin?.inventory?.output){
     load=Math.min(load,Math.max(0,capacity-Object.values(task.bin.inventory.output).reduce((sum,n)=>sum+n,0)));
