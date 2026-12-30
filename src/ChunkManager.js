@@ -1,5 +1,5 @@
 import { createFieldRenderer } from "./systems/FieldRenderer.js";
-import { CHUNK_SIZE, TERRAIN_FADE_END } from "./config.js";
+import { CHUNK_SIZE, TERRAIN_FADE_END, TILE_WIDTH, TILE_HEIGHT, MAP_WIDTH, MAP_HEIGHT } from "./config.js";
 import { configureInfrastructure } from "./world/infrastructure.js";
 import { TextureBudget, ChunkPool } from "./render/texture-budget.js";
 import { ChunkLayer, chunkBudget } from "./render/chunk-layer.js";
@@ -68,7 +68,40 @@ export class ChunkManager {
       if (bl > r + 48 || br < l - 48 || bt > b + 48 || bb < t - 48) return [];
       return [{u0: site.u0, v0: site.v0, u1: site.u1, v1: site.v1}];
     });
-    const paintVegetation = makeVegetationPainter(terrain, waterways, shoreline, roadLayer);
+    const wild=fieldManager.wildTimber;
+    const paintVegetation = makeVegetationPainter(terrain, waterways, shoreline, roadLayer, wild.removed);
+    const vegetationBounds=bounds=>{
+      const nearChunk = ([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65;
+      const fields = fieldManager.fields.flatMap(field => {
+        const box = fieldGroundBounds(field);
+        return nearChunk(box) ? [{field,box,poly:fieldPoly(field)}] : [];
+      });
+      const clearWoody = fields.length ? (u,v,x,crown,clearance,shrub,size) => {
+        const large = !shrub || size > 5;
+        const [cu,cv] = unproject(x,crown);
+        const reach = Math.hypot(...unproject(clearance,0));
+        const verge = PLACEMENT_CELL_SIZE * 1.5;
+        return fields.some(({field,poly}) => {
+          // No clearing strip or crown setback around an unfenced woodlot.
+          if (field.pastureType==="woodlot") return !shrub && fieldContains(field,u,v);
+          if (field.pastureType && fieldContains(field,u,v)) return true;
+          if (!large) return false;
+          const near = (a,b,radius) => a >= field.u0-radius && a <= field.u1+radius
+            && b >= field.v0-radius && b <= field.v1+radius;
+          return (near(u,v,verge) && edgeDistance(poly,u,v) <= verge)
+            || (near(cu,cv,reach) && (fieldContains(field,cu,cv) || edgeDistance(poly,cu,cv) <= reach));
+        });
+      } : null;
+      return {fields,nearChunk,clearWoody};
+    };
+    wild.sample=(u,v,radius)=>{
+      const [x,y]=project(u,v);
+      const w=TILE_WIDTH*radius/Math.SQRT2, h=TILE_HEIGHT*radius/Math.SQRT2;
+      const bounds=[x-w,y-h,x+w,y+h];
+      const {clearWoody}=vegetationBounds(bounds);
+      return paintVegetation(null,bounds,0,null,null,cleared,null,clearWoody)
+        .filter(({at:[a,b]})=>a>=0 && b>=0 && a<MAP_WIDTH && b<MAP_HEIGHT);
+    };
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
       new ChunkLayer(pixi, parent, (u, v, showRoads = true) => {
         const surface = makeChunkSurface(u, v, resolution * memory.profile.scale, size, pool.canvases.pop());
@@ -82,26 +115,8 @@ export class ChunkManager {
         waterways.paint(context, bounds, tier, grass, this.grassCleared);
         paintShoreDetails(context, bounds, shoreline, waterways, tier, grass, this.grassCleared);
         if (showRoads) roadLayer.paint(context, bounds, true, tier, season);
-        const nearChunk = ([l,t,r,b]) => l <= bounds[2]+65 && r >= bounds[0]-65 && t <= bounds[3]+65 && b >= bounds[1]-65;
-        const fields = fieldManager.fields.flatMap(field => {
-          const box = fieldGroundBounds(field);
-          return nearChunk(box) ? [{field,box,poly:fieldPoly(field)}] : [];
-        });
+        const {fields,nearChunk,clearWoody}=vegetationBounds(bounds);
         const nearby = [...buildingManager.buildings.map(buildingBounds).filter(nearChunk), ...fields.map(({box}) => box)];
-        const clearWoody = fields.length ? (u,v,x,crown,clearance,shrub,size) => {
-          const large = !shrub || size > 5;
-          const [cu,cv] = unproject(x,crown);
-          const reach = Math.hypot(...unproject(clearance,0));
-          const verge = PLACEMENT_CELL_SIZE * 1.5;
-          return fields.some(({field,poly}) => {
-            if (field.pastureType && fieldContains(field,u,v)) return true;
-            if (!large) return false;
-            const near = (a,b,radius) => a >= field.u0-radius && a <= field.u1+radius
-              && b >= field.v0-radius && b <= field.v1+radius;
-            return (near(u,v,verge) && edgeDistance(poly,u,v) <= verge)
-              || (near(cu,cv,reach) && (fieldContains(field,cu,cv) || edgeDistance(poly,cu,cv) <= reach));
-          });
-        } : null;
         const defer = ({x,y,size}) => nearby.some(([l,t,r,b]) =>
           x+size*.5>=l && x-size*.5<=r && y+size*.12>=t && y-size<=b);
         const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer, clearWoody, showRoads);
@@ -151,6 +166,8 @@ export class ChunkManager {
       }
       this.fieldTerrainDirty = true;
     };
+    // Drop all terrain and seasonal variants containing the crown and shadow.
+    wild.invalidate=at=>invalidate([project(...at)]);
     const invalidateFootprint = ({detail}) => invalidate(fieldCorners(detail));
     fieldManager.addEventListener("footprintchange", invalidateFootprint);
     buildingManager.addEventListener("footprintchange", invalidateFootprint);

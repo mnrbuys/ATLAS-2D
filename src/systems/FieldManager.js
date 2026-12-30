@@ -4,6 +4,7 @@ import { clamp } from "../math.js";
 import { WOODLAND_BIOMES, MAP_HEIGHT, MAP_WIDTH } from "../config.js";
 import { initFarm, resetRows, isResting, RECOVERY_TARGET, prepareField, workFields, cancelFieldWork } from "./FarmWork.js";
 import { WOODLOT, MAX_WOODLOT_CELLS, plantingSite, plantingPlan, cancelForestry, workForestry } from "./Forestry.js";
+import { WildTimber } from "./WildTimber.js";
 import { stockRoom } from "./ResourceEconomy.js";
 import { BUILDINGS, buildings, nearestFarmhouse } from "./BuildingManager.js";
 import { GARDEN, GARDEN_MAX_CELLS, gardenReason, tendGarden } from "./Gardens.js";
@@ -90,6 +91,7 @@ export class FieldManager extends EventTarget {
   constructor(terrain, tick = 0) {
     super();
     this.terrain = terrain;
+    this.wildTimber = new WildTimber();
     this.tick = tick;
     this.fields = fields;
     this.selected = null;
@@ -330,7 +332,7 @@ export class FieldManager extends EventTarget {
     }
     for(const village of this.population?.villages??[]) {
       const plots=woodlots.get(village)??[];
-      workForestry(village,plots,this.path,this.tick,tick,BUILDINGS,plots.length?stockRoom(village):null);
+      workForestry(village,plots,this.path,this.tick,tick,BUILDINGS,stockRoom(village),this.wildTimber);
     }
     tendPastures(pastures,this.population,this.tick,tick);
     supplyPastures(pastures,this.population,this.path,this.tick,tick);
@@ -779,7 +781,7 @@ export function bindFieldTool(map, camera, manager, {button, cancel, save, redra
       dirty = false;
       context.setTransform(ratio,0,0,ratio,0,0);
       context.clearRect(0,0,canvas.width/ratio,canvas.height/ratio);
-      if (manager.selected && lod !== 2) {
+      if (manager.selected && manager.selected.pastureType!==WOODLOT && lod !== 2) {
         context.beginPath();
         outline(manager.selected);
         context.strokeStyle = "#362917"; context.lineWidth = 4; context.stroke();

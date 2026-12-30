@@ -89,7 +89,7 @@ export function makeFootpaths(buildings,roadManager,roads,water,landAt){
   }
   // The short doorstep segment is appended outside the route search.
   // Never let it drop a worker straight into an adjoining fenced plot.
-  const fenced=(x,y)=>fields?.fields?.some(f=>f.pastureType!=="garden" && fieldHasCell(f,x/GRID,y/GRID));
+  const fenced=(x,y)=>fields?.fields?.some(f=>f.pastureType!=="garden" && f.pastureType!=="woodlot" && fieldHasCell(f,x/GRID,y/GRID));
   function door(site){if(!doors.has(site)){
     const {mid,out}=entranceSegment(site),[a,b]=mid.map((v,i)=>Math.floor(v*GRID+out[i]*.75));
     doors.set(site,[[a,b],...steps.map(([i,j])=>[a+i,b+j])].find(point=>cost(...point)&&!bridges().has(...point)&&!fenced(...point)));}
@@ -128,7 +128,7 @@ export function makeFootpaths(buildings,roadManager,roads,water,landAt){
   };
   findPath.gatesFor=field=>pastureGates(field,undefined,({a,b,out},t)=>{
     const [u,v]=a.map((p,i)=>Math.floor((p+(b[i]-p)*t)*GRID+out[i]*.72));
-    return cost(u,v) && !fields.fields.some(other=>other!==field && fieldHasCell(other,u/GRID,v/GRID));
+    return cost(u,v) && !fields.fields.some(other=>other!==field && other.pastureType!=="woodlot" && fieldHasCell(other,u/GRID,v/GRID));
   });
   findPath.gardenLeg=(from,to,polygon,inside)=>{
     const a=endpoint(from),b=endpoint(to);

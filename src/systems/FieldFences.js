@@ -9,7 +9,7 @@ const key = (x,y,dx,dy) => (x*65536+y)*8+dx*3+dy;
 export function fieldFences(fields, gatesFor=pastureGates) {
   const blocked = new Set();
   for (const field of fields) {
-    if (field.pastureType === "garden") continue;
+    if (field.pastureType === "garden" || field.pastureType === "woodlot") continue;
     const gates = gatesFor(field);
     for (const [edge,{a,b,cells}] of polyEdges(fieldPoly(field)).entries()) {
       const du=(b[0]-a[0])*GRID/cells, dv=(b[1]-a[1])*GRID/cells;

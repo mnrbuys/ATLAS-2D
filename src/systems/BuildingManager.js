@@ -1,5 +1,5 @@
 import { unload } from "./Shipping.js";
-import { Biome, WOODLAND_BIOMES } from "../config.js";
+import { Biome } from "../config.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE } from "../world/grid.js";
 import { hovelAppearance } from "../render/hovel-art.js";
 import { constructionVisualStage } from "../render/architecture.js";
@@ -271,7 +271,8 @@ export function productionStatus(building, sources=[]){
   if(building.type==="forester"||building.type==="logging-camp"){
     if(building.productionPaused)return building.type==="forester"?"Planting paused":"Logging paused";
     if(!building.workerCount)return "Assign workers.";
-    return building.forestStatus ?? "Designate a forestry plot in this settlement.";
+    return building.forestStatus ?? (building.type==="logging-camp" && !building.plotsOnly
+      ? "Looking for nearby mature trees." : "Designate a forestry plot in this settlement.");
   }
   if(isHarbourWarehouse(building))return "Shipping cargo · "+total(building.inventory.output)+" / "+capacity;
   if(!recipe)return "No production recipe";
@@ -289,8 +290,8 @@ export function productionStatus(building, sources=[]){
 }
 const HINTS={
   forester:"Plants and replants forestry plots. Draw one with the field tool.",
-  "logging-camp":"Woodcutters fell mature trees in nearby forestry plots.",
-  water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",wood:"Needs ancient woodland on or beside the footprint.",
+  "logging-camp":"Harvest nearby mature trees or limit cutting to forestry plots.",
+  water:"Needs a footprint edge at the waterline.",rock:"Needs mountain, crag, or limestone across its footprint.",
   [QUAY]:"Dry ground or water. Neighbouring quays join into one deck; three in a line beside open water make a berth.",
   "wooden-jetty":"Runs from the bank or a quay out over the water, with a berth along each side.",
   saltern:"Needs a footprint edge on the coast or an estuary.",
@@ -349,7 +350,7 @@ export class BuildingManager extends EventTarget {
     if(BUILDINGS[type].constraint==="rock"&&!ROCK.has(terrain.biomeAt(x,y)))return placementHint(type);
     return "";
   }
-  // Water frontage and nearby woodland depend on the whole footprint.
+  // Water frontage depends on the whole footprint.
   // Only mark obstacles that rule out this individual cell.
   cellReason(type,u,v){
     const x=Math.floor(u),y=Math.floor(v),index=this.terrain.index(x,y);
@@ -377,15 +378,13 @@ export class BuildingManager extends EventTarget {
     const tileKey=(x,y)=>x+","+y,tiles=new Map();
     if(rect.poly)for(const [cu,cv] of cells)tiles.set(tileKey(Math.floor(cu),Math.floor(cv)),[Math.floor(cu),Math.floor(cv)]);
     else for(let y=firstV;y<=lastV;y++)for(let x=firstU;x<=lastU;x++)tiles.set(tileKey(x,y),[x,y]);
-    let woodland=false;
     for(const [x,y] of tiles.values()){
       const index=terrain.index(x,y);
       const reason=this.#terrainReason(type,index,x,y);
       if(reason)return blocked(reason);
-      if(constraint==="wood")woodland ||= WOODLAND_BIOMES.has(terrain.biomeAt(x,y));
     }
     const neighbors=[];
-    if((constraint==="wood"&&!woodland)||(constraint==="water"&&!this.#waterAccess)){
+    if(constraint==="water"&&!this.#waterAccess){
       if(rect.poly){
         for(const [x,y] of tiles.values())for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])
           if(!tiles.has(tileKey(x+dx,y+dy)))neighbors.push([x+dx,y+dy]);
@@ -412,10 +411,6 @@ export class BuildingManager extends EventTarget {
       const reason=this.#occupiedCell(x,y,index,PLACEMENT_CELL_SIZE);if(reason)return blocked(reason);
     }
     if(constraint==="rock")status="Mountain, crag, or limestone · Mineral ground";
-    if(constraint==="wood"){
-      if(!woodland&&!touches((_index,x,y)=>WOODLAND_BIOMES.has(terrain.biomeAt(x,y))))return blocked(placementHint(type));
-      status=woodland?"Within ancient woodland":"Adjacent to ancient woodland";
-    }
     return {reason:"",rect,status,waterEdge};
   }
   // Quays and jetties may stand over water, so the dry-land tile test above

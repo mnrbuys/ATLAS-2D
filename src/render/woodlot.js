@@ -22,11 +22,9 @@ function texture(pixi,tree,variant,season,lod,stage) {
     paintFoliage(c,{x:48,y:93,size:96,species:tree.species,variant,season},lod===0);
   } else {
     oval(48,93,30,9,"#513c2977");
-    if (stage<0) {
-      c.fillStyle="#553922";c.fillRect(38,78,20,15);
-      oval(48,78,11,5,"#d2ae72");
-      oval(48,78,6,3,"#996c43");
-    }
+    c.fillStyle="#553922";c.fillRect(38,78,20,15);
+    oval(48,78,11,5,"#d2ae72");
+    oval(48,78,6,3,"#996c43");
   }
   return {texture:pixi.Texture.from(canvas,true)};
 }
@@ -41,7 +39,7 @@ export function updateWoodlot(pixi,view,field,tick,season,lod,cache,memory,build
       sprite.anchor.set(.5,93/104);
       sprite.position.set(x,y);
       const piece={tree,sprite,shared:true,frames:[],depth:foliageDepth(x,y,buildings),
-        variant:4+Math.floor(n*5)*2,scale:.89+n*.21};
+        variant:4+Math.floor(n*5)*2,scale:.83+n*.36};
       view.pieces.push(piece);
       return piece;
     });
@@ -49,6 +47,10 @@ export function updateWoodlot(pixi,view,field,tick,season,lod,cache,memory,build
   for (const piece of view.trees) {
     const {tree,sprite,variant}=piece,stage=treeStage(tree,tick);
     if (stage===piece.stage) continue;
+    changed=true;
+    piece.stage=stage;
+    sprite.visible=stage!==0;
+    if (!sprite.visible) continue;
     const key=stage>0?["tree",tree.species,variant,season,lod].join("/"):"ground/"+stage+"/"+lod;
     if (piece.key!==key) {
       const asset=cache.acquire(key,()=>texture(pixi,tree,variant,season,lod,stage));
@@ -57,10 +59,8 @@ export function updateWoodlot(pixi,view,field,tick,season,lod,cache,memory,build
       sprite.texture=asset.texture;
       piece.key=key;
     }
-    sprite.width=stage>0?size[stage]*piece.scale:stage<0?6:3;
+    sprite.width=stage>0?size[stage]*piece.scale:6;
     sprite.height=sprite.width*104/96;
-    piece.stage=stage;
-    changed=true;
   }
   return changed;
 }
