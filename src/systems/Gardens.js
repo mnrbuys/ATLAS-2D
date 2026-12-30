@@ -4,6 +4,9 @@ import { PLACEMENT_CELL_SIZE as CELL } from "../world/grid.js";
 import { fieldCells, fieldContains } from "./field-shape.js";
 
 export const GARDEN = "garden";
+// Read the completed house, never a pending renovation or a second saved tier.
+export const gardenTier = house => BUILDINGS[house?.type]?.housingTier ?? 1;
+const styles = ["Vegetable patch", "Kitchen garden", "Formal garden"];
 // Household tofts are deliberately smaller than agricultural fields.
 export const GARDEN_MAX_CELLS = 80;
 const YEAR = DAYS_PER_MONTH * MONTHS_PER_YEAR;
@@ -63,7 +66,8 @@ export function gardenStatus(field, tick, population) {
   const phase = gardenPhase(tick);
   const tenders = people.filter(p => p.age >= 7).length;
   const store = field.house?.inventory?.output?.Vegetables ?? 0;
-  return {phase, care, tenders, effort, store,
+  const tier = gardenTier(field.house);
+  return {phase, care, tenders, effort, store, tier, style:styles[tier-1],
     text: !people.length ? "No one lives here to tend it"
       : `${tenders} ${tenders === 1 ? "person tends" : "people tend"} it in spare time · ${care}% cared for · ${store} Vegetables in the house`};
 }

@@ -96,7 +96,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
       ? "Townhouses use 25% less winter firewood than cottages."
       : "Cottages use one-third less winter firewood than hovels.";
     el("housing-info").textContent=(bill ? materialsText(bill)+". " : "")+
-      (target ? "Residents stay during upgrades. " : "")+benefit;
+      (target ? "Residents stay during upgrades. " : "")+benefit+
+      (target ? " Attached gardens upgrade automatically." : "");
   }
   const plotButton = document.createElement("button");
   plotButton.type="button";
@@ -187,7 +188,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
     const grain = selected.type === "granary" || selected.type === "small-granary";
     const home = isHouse(selected);
     const plots = farm && manager.fieldManager.fields.filter(f=>f.farmhouse===selected);
-    const garden = home && selected.garden ? "Garden · " + gardenStatus(selected.garden, manager.fieldManager.tick, population).text : "";
+    const plot = home && selected.garden && gardenStatus(selected.garden, manager.fieldManager.tick, population);
+    const garden = plot ? plot.style + " · " + plot.text : "";
     const sources = recipe?.stockBacked ? manager.productionSources(selected) : undefined;
     const store = isStore(selected);
     const limited = updateSupply(selected, population?.forSite(selected));

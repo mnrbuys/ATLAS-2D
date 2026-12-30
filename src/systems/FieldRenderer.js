@@ -3,7 +3,7 @@ import { updateWoodlot } from "../render/woodlot.js";
 import { TextureBudget, TextureCache } from "../render/texture-budget.js";
 import { fieldCorners, fieldGrowthPercent } from "./FieldManager.js";
 import { buildings } from "./BuildingManager.js";
-import { GARDEN, gardenPhase } from "./Gardens.js";
+import { GARDEN, gardenPhase, gardenTier } from "./Gardens.js";
 import { fieldPoly } from "./field-shape.js";
 import { makeFieldSurface, paintWork } from "../render/field-detail.js";
 import { makeGardenArt } from "../render/garden-art.js";
@@ -269,7 +269,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
         const cuts = garden || forest ? null : edgeCuts(field);
         const cutKey = cuts ? cuts.map(edge=>edge.map(t=>t.toFixed(4)).join(",")).join(";") : "";
         // A pasture is redrawn when an animal is born or grows a stage.
-        const key = (garden ? [GARDEN,phase,frost,plan.key]
+        const key = (garden ? [GARDEN,gardenTier(field.house),phase,frost,plan.key]
           : forest ? [WOODLOT,season,buildings.length]
           : pasture ? [field.pastureType,frost,plan.key,cutKey,herdKey(field,manager.tick,lod)]
           : [field.crop,field.stage,frost,autumn,lod === 0 ? season : null,growth,wind,plan.key,cutKey]).join("/");

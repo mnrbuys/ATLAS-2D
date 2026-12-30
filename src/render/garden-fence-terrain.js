@@ -99,3 +99,44 @@ export function paintWeatheredGate(c,a,b,{frozen=false,k=unit}={}){
   line(c,raise(a,h*.28),raise(b,h*.84),'#6c5137',k*.03);
   if(frozen)line(c,raise(a,h*.88),raise(b,h*.88),'#e6eded',k*.025);
 }
+
+// Plane-cut palings at cottages, dressed stone with matching gate piers at townhouses.
+// Fence pieces still sort against villagers and buildings independently.
+export function paintGardenBoundary(c,a,b,{tier,frozen,lod,k,seed}){
+  if(tier===1)return paintWeatheredFence(c,a,b,{frozen,lod,k,seed});
+  const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  if(length<.001)return;
+  const lit=b[0]<a[0],h=k*.36;
+  const rail=(z,color,w)=>line(c,raise(a,h*z),raise(b,h*z),color,k*w);
+  rail(0,'#251e1966',.12);
+  if(tier===2){
+    for(const z of [.23,.73])rail(z,'#60452d',lod===2?.085:.05);
+    const n=Math.max(1,Math.round(length/(k*.2)));
+    if(lod<2)for(let i=0;i<n;i++){
+      const q=lerp(a,b,(i+.5)/n);
+      line(c,q,raise(q,h),lit?'#aa8155':'#886444',k*.092);
+      if(!lod)line(c,raise(q,h*.94),raise(q,h*1.04),frozen?'#e6eceb':'#d3ae77',k*.065);
+    }
+    rail(.86,frozen?'#d9e0df':'#815936',.046);
+  }else{
+    c.beginPath();c.moveTo(...a);c.lineTo(...b);c.lineTo(...raise(b,h));c.lineTo(...raise(a,h));
+    c.closePath();c.fillStyle=lit?'#a79a80':'#887e6d';c.fill();
+    if(!lod){
+      const n=Math.max(1,Math.round(length/(k*.48)));
+      rail(.5,'#51493c77',.025);
+      for(let i=0;i<n;i++){
+        const p=lerp(a,b,i/n),q=lerp(a,b,(i+.5)/n);
+        line(c,p,raise(p,h*.5),'#51493c88',k*.025);
+        line(c,raise(q,h*.5),raise(q,h),'#51493c88',k*.025);
+      }
+    }
+    rail(.9,'#51493d',.066);
+    rail(1,frozen?'#e5eeee':'#c7b999',.09);
+  }
+  const posts=Math.max(1,Math.round(length/(k*(tier===2?1.2:2.8))));
+  for(let i=0;i<=posts;i++){
+    const q=lerp(a,b,i/posts),cap=raise(q,h*1.25);
+    line(c,q,cap,tier===2?'#67452c':'#756855',k*(tier===2?.085:.17));
+    ellipse(c,cap,k*(tier===2?.053:.115),k*.052,frozen?'#edf2f2':tier===2?'#c89b65':'#d3c5a7');
+  }
+}

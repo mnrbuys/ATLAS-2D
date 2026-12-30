@@ -73,3 +73,54 @@ export function gardenRows(plot,reserved=[],margin=CELL*.34){
   }
   return {rows,polygon,along,across,margin};
 }
+
+// Plan raised beds in placement cells, parallel to the longest boundary.
+// Carry the gate axis through the beds so the opening stays clear. The painter
+// clips the beds to the actual outline, including diagonal and concave sides.
+export function gardenBeds(plot,gate,tier){
+  const {polygon,along,across}=gardenAxes(plot);
+  const dot=(p,axis)=>(p[0]*axis[0]+p[1]*axis[1])/CELL;
+  const bounds=axis=>{
+    const values=polygon.map(p=>dot(p,axis));
+    return [Math.min(...values),Math.max(...values)];
+  };
+  const [x0,x1]=bounds(along),[y0,y1]=bounds(across);
+  const point=(x,y)=>[CELL*(x*along[0]+y*across[0]),CELL*(x*along[1]+y*across[1])];
+  const formal=tier===3;
+  const span=Math.min(x1-x0,y1-y0);
+  const gap=Math.min(formal?.68:.43,span*.18);
+  const inset=Math.min(formal?.42:.29,span*.09);
+  const direction=gate && [gate.inside[0]-gate.mid[0],gate.inside[1]-gate.mid[1]];
+  const acrossGate=direction && Math.abs(dot(direction,across))>=Math.abs(dot(direction,along));
+  function intervals(lo,hi,axis,entrance,spacing){
+    const center=entrance?dot(gate.mid,axis):(lo+hi)/2;
+    const split=entrance || (formal && hi-lo>=3.5);
+    const ranges=split ? [[lo+inset,center-gap/2],[center+gap/2,hi-inset]] : [[lo+inset,hi-inset]];
+    const result=[];
+    for(const [start,end] of ranges){
+      if(end-start<.32)continue;
+      const count=Math.max(1,Math.round((end-start+gap)/spacing));
+      const step=(end-start+gap)/count;
+      for(let i=0;i<count;i++)result.push([start+i*step,start+(i+1)*step-gap]);
+    }
+    return {result,center};
+  }
+  const xs=intervals(x0,x1,along,acrossGate,formal?5:8);
+  const ys=intervals(y0,y1,across,direction && !acrossGate,formal?5:1.95);
+  const beds=[];
+  for(const [top,bottom] of ys.result)for(const [left,right] of xs.result){
+    // Skip empty parts of long, deeply indented plots before drawing crop rows.
+    const mid=point((left+right)/2,(top+bottom)/2);
+    if(!insidePolygon(polygon,...mid) && edgeDistance(polygon,...mid)>CELL*Math.hypot(right-left,bottom-top)/2)continue;
+    beds.push({left,right,top,bottom});
+  }
+  const center=point(xs.center,ys.center);
+  const ornament=formal && span>=5 && insidePolygon(polygon,...center)
+    && edgeDistance(polygon,...center)>=CELL*1.7 ? center : null;
+  const paths=[];
+  if(formal){
+    for(const [x] of xs.result.slice(1))paths.push([[x-gap/2,y0],[x-gap/2,y1]]);
+    for(const [y] of ys.result.slice(1))paths.push([[x0,y-gap/2],[x1,y-gap/2]]);
+  }
+  return {polygon,point,beds,ornament,paths,gap};
+}
