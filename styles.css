@@ -8,9 +8,9 @@
 
 .field-toolbar{position:fixed;z-index:2;left:50%;bottom:calc(var(--footer) + 11px);transform:translateX(-50%);
   width:max-content;max-width:calc(100% - 20px);display:grid;justify-items:center;gap:5px;pointer-events:none}
-.field-tools{display:flex;gap:5px;padding:3px;border:1px solid #a7844a82;border-radius:5px;background:#252c22;box-shadow:0 3px 12px #16211b87;pointer-events:auto}
+.field-tools{display:flex;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 28px);gap:5px;padding:3px;border:1px solid #a7844a82;border-radius:5px;background:#252c22;box-shadow:0 3px 12px #16211b87;pointer-events:auto}
 .field-tools button,#field-inspector button{min-height:30px;padding:4px 10px;border:1px solid #8f7349;border-radius:3px;background:linear-gradient(#eddbad,#d1b57d);color:#3b2c1c;font:650 11px var(--sans)}
-#field-designate[aria-pressed=true]{background:#f3d88e;border-color:#ffe3a0;box-shadow:0 0 0 1px #dfac50, inset 0 0 10px #fff0b978}
+.field-tools [data-plot][aria-pressed=true]{background:#f3d88e;border-color:#ffe3a0;box-shadow:0 0 0 1px #dfac50, inset 0 0 10px #fff0b978}
 .field-tools button:hover,#field-inspector button:hover{filter:brightness(1.09)}
 #field-status{max-width:min(320px,calc(100vw - 26px));text-align:center;line-height:1.35;
   font-size:11px;color:#f5e5c3;background:#22291e;border:1px solid #9b8250;border-radius:3px;padding:4px 7px}

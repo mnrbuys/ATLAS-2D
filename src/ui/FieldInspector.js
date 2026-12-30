@@ -27,12 +27,11 @@ function signAnchor(field) {
 }
 
 // Field and pasture signs are shown for every plot while farming is being
-// planned (the Pastures/Fields tool is open or placing, or the Construct
+// planned (a plot tool is active, or the Construct
 // drawer is on Farming & Food or Livestock), and otherwise only for the plot
 // under the pointer in settlement view.
 function farmingOpen() {
   if (document.querySelector(".placing-field")) return true;
-  if (document.getElementById("assign-field")?.open) return true;
   const drawer = document.getElementById("build-drawer");
   return Boolean(drawer && !drawer.hidden
     && document.querySelector('#build-tab-wood[aria-selected="true"], #build-tab-food[aria-selected="true"], #build-tab-livestock[aria-selected="true"]'));

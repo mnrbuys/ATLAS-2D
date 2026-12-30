@@ -138,16 +138,16 @@ async function start() {
       buildings.select(null);
     },
   });
-  // Put Construct immediately after Field, within the same HUD tool row.
-  const fieldButton = document.getElementById("field-designate");
+  // Keep the four plot tools together before Construct.
+  const plotButtons = document.querySelectorAll(".field-tools [data-plot]");
   const constructButton = document.getElementById("build-toggle");
-  if (fieldButton && constructButton) {
-    fieldButton.after(constructButton);
+  if (plotButtons.length && constructButton) {
+    plotButtons[plotButtons.length-1].after(constructButton);
     constructButton.setAttribute("aria-label", "Construct");
     constructButton.title = "Construct";
   }
   const fieldTool = bindFieldTool(map, camera, fields, {
-    button: fieldButton,
+    plotButtons,
     cancel: document.getElementById("field-cancel"),
     save: document.getElementById("field-save"),
     redraw: document.getElementById("field-redraw"),
