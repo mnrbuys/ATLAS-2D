@@ -1,9 +1,10 @@
-// A paint is synchronous. Always allow one miss to make progress, then
-// check the shared deadline before starting another base or seasonal paint.
-export function chunkBudget(now = () => performance.now()) {
-  const deadline = now() + 5;
+// Always allow one strip to make progress. Base and seasonal layers
+// share the same deadline, including when resuming a partial surface.
+export function chunkBudget(now = () => performance.now(), milliseconds = 5) {
+  const deadline = now() + milliseconds;
   let started = false;
   return {
+    installed: false,
     take() {
       if (started && now() >= deadline) return false;
       started = true;
@@ -25,8 +26,14 @@ export class ChunkLayer {
     parent.addChild(this.container);
   }
 
+  cancelPaint() {
+    this.pool.paint.steps.return();
+    this.pool.paint = null;
+  }
+
   invalidate(keys) {
     for (const key of keys) {
+      if (this.pool?.paint?.layer === this && this.pool.paint.key === key) this.cancelPaint();
       const active = this.active.get(key);
       const sprite = active ?? this.inactive.get(key);
       if (!sprite) continue;
@@ -44,6 +51,10 @@ export class ChunkLayer {
 
   sync(wanted, buildLimit = 3, fallbackKey, budget = chunkBudget()) {
     this.container.visible = Boolean(wanted);
+    // The ground and river painters share scratch rasters. Only one
+    // unfinished surface can own them across all tiers and seasons.
+    const job = this.pool?.paint;
+    if (job?.layer === this && (!buildLimit || !wanted?.has(job.key))) this.cancelPaint();
     let fallbacks;
     if (wanted && fallbackKey) {
       for (const key of wanted.keys()) {
@@ -67,8 +78,21 @@ export class ChunkLayer {
         this.memory?.retain(sprite.texture);
         this.inactive.delete(key);
       } else {
-        if (built >= buildLimit || !budget.take()) continue;
-        const surface = this.makeSurface(...location);
+        if (built >= buildLimit) continue;
+        const painting = this.pool?.paint;
+        if (painting && (painting.layer !== this || painting.key !== key)) continue;
+        if (!budget.take()) continue;
+        let surface = painting?.steps ?? this.makeSurface(...location);
+        if (surface.next) {
+          let result;
+          do { result = surface.next(); } while (!result.done && budget.take());
+          if (!result.done) {
+            this.pool.paint = {layer:this, key, steps:surface};
+            continue;
+          }
+          this.pool.paint = null;
+          surface = result.value;
+        }
         built++;
         const texture = this.pixi.Texture.from(surface.canvas, true);
         sprite = this.pool?.sprites.pop() ?? new this.pixi.Sprite(texture);
@@ -96,6 +120,7 @@ export class ChunkLayer {
       }
       this.container.addChild(sprite);
       this.active.set(key, sprite);
+      budget.installed = true;
     }
     while (this.inactive.size > this.unusedLimit) {
       const key = this.inactive.keys().next().value;

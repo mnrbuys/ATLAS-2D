@@ -8,7 +8,9 @@ export function collectWaterMotion([left, top, right, bottom], waterways, bridge
   // Thin a fixed world grid on larger screens. Changing its pitch on zoom
   // would cause every glint in the viewport to jump to a different position.
   const spacing = 6;
-  const density = 1900 * spacing * spacing / ((right - left) * (bottom - top));
+  // Thin the wind grid deterministically. The extra narrow-stream
+  // samples below and the separate foam pass keep their full density.
+  const density = .5 * Math.min(1, 1900 * spacing * spacing / ((right - left) * (bottom - top)));
   const clear = (x, y) => waterways.waterDistance(x, y) < -.35 && !bridgeAt(x, y);
   function add(x, y, phase, seed, stream = false) {
     waterways.sampleSurface(x, y, sample, true);
@@ -136,4 +138,3 @@ export function drawWaterMotion(context, points, seconds, weather) {
   }
   context.globalAlpha = 1;
 }
-

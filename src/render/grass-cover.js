@@ -1,3 +1,4 @@
+import { chunkMask, stripPainter } from "./chunk-surface.js";
 import { Biome } from "../config.js";
 import { clamp, hash, perlin } from "../math.js";
 import { unproject } from "../world/grid.js";
@@ -87,14 +88,17 @@ export function makeGrassPainter(terrain, shoreline, waterways) {
 
   // `worn` lists building footprints near the chunk (see ground.js); tufts
   // thin out over trampled ground and over patches of exposed earth.
-  return (context, [left, top, right, bottom], season, isCleared, worn = []) => {
+  return stripPainter(function* (context, [left, top, right, bottom], season, isCleared, worn = []) {
     const moving = [];
+    const inside = chunkMask(left, top, right, bottom, 27);
     for (let j = Math.floor((top - 6) / step); j <= Math.ceil((bottom + 11) / step); j++) {
+      if (j % 4 === 0) yield;
       for (let i = Math.floor((left - 9) / step); i <= Math.ceil((right + 9) / step); i++) {
         const seed = hash(i, j, 201);
         if (seed < .12) continue;
         const x = (i + hash(i, j, 202)) * step;
         const y = (j + hash(i, j, 203) * .82) * step;
+        if (!inside(x, y)) continue;
         const [u, v] = unproject(x, y);
         const index = terrain.index(Math.floor(u), Math.floor(v));
         if (!terrain.land[index] || terrain.estuary[index] || terrain.lake[index]) continue;
@@ -136,6 +140,5 @@ export function makeGrassPainter(terrain, shoreline, waterways) {
       }
     }
     return moving;
-  };
+  });
 }
-

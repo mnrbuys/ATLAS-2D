@@ -1,5 +1,27 @@
 import { CHUNK_SIZE, TILE_WIDTH, TILE_HEIGHT, project } from "../world/grid.js";
 
+// Generators let the live renderer pause between strips. Other callers
+// (including static renders) can still paint a whole surface in one call.
+export function stripPainter(steps) {
+  function paint(...args) {
+    const work = steps(...args);
+    let result;
+    do { result = work.next(); } while (!result.done);
+    return result.value;
+  }
+  paint.steps = steps;
+  return paint;
+}
+
+// A chunk is clipped to a diamond. Keep a padded band for filtering,
+// the antialiased edge and objects that extend beyond their origin.
+export function chunkMask(left, top, right, bottom, padding) {
+  const cx = (left + right) / 2, cy = (top + bottom) / 2;
+  const slope = TILE_WIDTH / TILE_HEIGHT;
+  const limit = (right - left) / 2 + padding;
+  return (x,y) => Math.abs(x-cx) + slope * Math.abs(y-cy) <= limit;
+}
+
 export function path(context, points, close = false) {
   context.beginPath();
   for (let i = 0; i < points.length; i++) {

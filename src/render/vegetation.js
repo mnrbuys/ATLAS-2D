@@ -2,7 +2,7 @@ import { BIOME_PALETTES, Biome, WOODLAND_BIOMES } from "../config.js";
 import { clamp, hash, perlin } from "../math.js";
 import { unproject } from "../world/grid.js";
 import { ROAD_SURFACES } from "../world/roads.js";
-import { path, polygon } from "./chunk-surface.js";
+import { path, polygon, stripPainter } from "./chunk-surface.js";
 import { evergreenFoliage, paintFoliage } from "./foliage-sprites.js";
 import { paintDetailedRock } from "./rocks.js";
 import { roadWidth } from "./roads.js";
@@ -159,10 +159,11 @@ export function treeSize(species, r, woodland) {
 export function makeVegetationPainter(terrain, waterways, shoreline, roads, removed) {
   const stepX = 10, stepY = 7.5;
   const habitat = {}, stand = {};
-  return (context, [left, top, right, bottom], tier, moving, season, inField, deferFoliage, clearWoody, showRoads = true) => {
+  return stripPainter(function* (context, [left, top, right, bottom], tier, moving, season, inField, deferFoliage, clearWoody, showRoads = true) {
     const plants = [], detail = tier === 2, coast = {};
     // Margins widened so the larger veteran crowns are not clipped at chunk edges.
     for (let j = Math.floor((top - 30) / stepY); j <= Math.ceil((bottom + 52) / stepY); j++) {
+      if (context && j % 4 === 0) yield;
       for (let i = Math.floor((left - 34) / stepX); i <= Math.ceil((right + 30) / stepX); i++) {
         const x = (i + (hash(i, j, 38) - .5) * 1.18) * stepX;
         const y = (j + (hash(i, j, 39) - .5) * 1.25) * stepY;
@@ -259,13 +260,17 @@ export function makeVegetationPainter(terrain, waterways, shoreline, roads, remo
       }
     }
     if (!context) return plants;
-    for (const plant of plants) castShadow(context, plant, detail);
+    for (let i=0; i<plants.length; i++) {
+      if (i % 64 === 0) yield;
+      castShadow(context, plants[i], detail);
+    }
     plants.sort((a, b) => a.y - b.y || a.x - b.x);
-    for (const plant of plants) {
+    for (let i=0; i<plants.length; i++) {
+      if (i % 16 === 0) yield;
+      const plant = plants[i];
       plant.depthSorted = Boolean(deferFoliage?.(plant));
       if (!plant.depthSorted) paintFoliage(context, plant, detail);
     }
     return plants;
-  };
+  });
 }
-
