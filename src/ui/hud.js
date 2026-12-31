@@ -106,6 +106,7 @@ export function createHud(camera, roads, riverNames, towns, locations = atlasPla
       label.append(seal, nameLabel, kindLabel);
       label.addEventListener("click", () => choosePlace(place));
     }
+    label.hidden = true;
     mapLabels.push({label, ...place, town: !place.region});
     labels.append(label);
   }
@@ -185,9 +186,6 @@ export function createHud(camera, roads, riverNames, towns, locations = atlasPla
 
   function selectPlace(place) {
     selected = place;
-    // Give the chosen town first refusal on space at overview zoom.
-    const index = mapLabels.findIndex(item => item.town && item.id === place.id);
-    if (index > 0) mapLabels.unshift(...mapLabels.splice(index,1));
     updateRoadTimes(place);
     document.querySelectorAll("[data-place]").forEach(button => {
       const pressed = String(button.dataset.place === selected.id);
@@ -267,21 +265,16 @@ export function createHud(camera, roads, riverNames, towns, locations = atlasPla
     }
     el("compass").style.transform = "rotate(" + Math.atan2(a * tileX - c * tileY, d * tileY - b * tileX) + "rad)";
     const labelScale = clamp(camera.zoom / .42, camera.narrow ? .68 : .80, 1.13);
-    const markers = [];
     const occupied = [];
     labels.classList.toggle("settlement-banners", buildingLOD(camera.zoom) === 2);
     for (const item of mapLabels) {
       const [x, y] = camera.screenAt(item.x, item.y);
       const margin = camera.narrow ? 27 : 42;
       const outside = x < margin || x > camera.width - margin || y < 73 || y > camera.height - 48;
-      const opacity = item.home ? 1 : item.town ? clamp((.96 - camera.zoom) / .30, 0, 1)
-        : item.region ? clamp((.63 - camera.zoom) / .23, 0, 1) : paperOpacity;
-      const half = item.town ? Math.max(24, item.name.length * 4 + 6) * labelScale : 0;
-      const collides = item.town && camera.zoom < .18
-        && markers.some(([mx,my,width]) => Math.abs(x-mx) < half+width && Math.abs(y-my) < 48*labelScale);
-      item.label.hidden = (mode !== "regional" && item.region) || opacity < .025 || outside || collides || (item.secondary && camera.zoom > .18);
+      const opacity = item.town ? 1 : item.region ? clamp((.63 - camera.zoom) / .23, 0, 1) : paperOpacity;
+      item.label.hidden = (item.town && mode !== "countryside") || (item.region && mode !== "regional")
+        || opacity < .025 || outside || (!!item.secondary && camera.zoom > .18);
       if (item.label.hidden) continue;
-      if (item.town) markers.push([x, y, half]);
       occupied.push([x, item.town ? y - 20 : y, item.name.length * (item.town ? 3.6 : 5.5) + 12, item.town ? 15 : 19]);
       item.label.style.opacity = opacity;
       const offset = item.home ? -(36 + camera.zoom * 9)+"px" : item.town ? "-30px" : "-50%";
