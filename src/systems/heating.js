@@ -2,7 +2,15 @@ import { homes } from "./Housing.js";
 import { DAYS_PER_MONTH, MONTHS, MONTHS_PER_YEAR } from './Calendar.js';
 
 export const FIREWOOD = 'Firewood';
+export const CHARCOAL = 'Charcoal';
 export const HEAT_PER_FIREWOOD = 12;
+// Charcoal burns hotter and longer than split wood, so one unit lasts twice
+// as long in a hearth. It still costs more wood: 2 logs make 2 charcoal
+// (48 heat) against 8 firewood (96 heat), so firewood stays the cheap fuel.
+export const HEAT_PER_CHARCOAL = 24;
+// Burn firewood first and keep charcoal for the bloomery and smithy unless
+// the settlement has run out of firewood.
+export const FUELS = Object.freeze([[FIREWOOD, HEAT_PER_FIREWOOD], [CHARCOAL, HEAT_PER_CHARCOAL]]);
 export const STARTER_HEAT = 24 * HEAT_PER_FIREWOOD;
 export const COLD_LIMIT = 21;
 
@@ -10,6 +18,18 @@ export function heatingDemand(day) {
   const month = Math.floor(Math.max(0, day) / DAYS_PER_MONTH) % MONTHS_PER_YEAR;
   const season = MONTHS[month].season;
   return season === 'winter' ? 6 : season === 'summer' ? 1 : 2;
+}
+
+// Take one unit of the preferred fuel available anywhere in the settlement.
+function burnFuel(village) {
+  for (const [item, heat] of FUELS) {
+    const source = village.sites.find(b => !b.construction && !b.npcTown && (b.inventory?.output?.[item] ?? 0) >= 1);
+    if (source) {
+      source.inventory.output[item]--;
+      return heat;
+    }
+  }
+  return 0;
 }
 
 // One hearth per occupied home; unhoused residents share a campfire.
@@ -29,13 +49,7 @@ export function heatHouseholds(village, day) {
   for (const residents of [...households.values()].sort((a,b) => cold(b)-cold(a))) {
     const home=homes[residents[0].home?.type];
     const demand=base===6 && home ? home.winterHeat : base;
-    if (reserve < demand) {
-      const source = village.sites.find(b => !b.construction && !b.npcTown && (b.inventory?.output?.[FIREWOOD] ?? 0) >= 1);
-      if (source) {
-        source.inventory.output[FIREWOOD]--;
-        reserve += HEAT_PER_FIREWOOD;
-      }
-    }
+    if (reserve < demand) reserve += burnFuel(village);
     const heated = reserve >= demand;
     if (heated) reserve -= demand;
     else unheated++;
@@ -47,7 +61,7 @@ export function heatHouseholds(village, day) {
   }
   village.heatReserve = reserve;
   if (unheated && base === 6 && (!village.unheatedHearths || day % 7 === 0)) {
-    village.note(`${unheated} ${unheated === 1 ? 'hearth needs' : 'hearths need'} firewood. Prolonged cold can be fatal.`);
+    village.note(`${unheated} ${unheated === 1 ? 'hearth needs' : 'hearths need'} firewood or charcoal. Prolonged cold can be fatal.`);
   }
   village.unheatedHearths = unheated;
   return exposed;
