@@ -2,6 +2,8 @@ import { unproject } from "../world/grid.js";
 import { planSlaughter, planShearing, workLivestock } from "./Slaughter.js";
 import { travel } from "./Footpaths.js";
 import { feedingSpot, feedState } from "./Livestock.js";
+import { milkHerds } from "./Dairying.js";
+import { BUILDINGS } from "./BuildingManager.js";
 
 const GRAIN = ["Barley", "Rye Grain", "Wheat Grain"];
 const FEED_PER_GRAIN = 12;
@@ -115,6 +117,8 @@ export function supplyPastures(fields, population, path, start, end) {
     }
     planSlaughter(plots,village,sites,workers,path,end);
     planShearing(plots,village,workers,path,end);
+    // Milking happens at the pasture twice a day and does not block walks.
+    milkHerds(plots,sites,start,end,BUILDINGS.barn.capacity);
     for (const worker of workers) {
       if (worker.farmTask?.slaughter || worker.farmTask?.shearing) workLivestock(worker.farmTask,path,end-start,end);
       else if (worker.farmTask?.feed) haul(worker.farmTask,path,end-start,end);

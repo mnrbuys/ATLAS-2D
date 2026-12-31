@@ -221,6 +221,7 @@ export function herdSummary(field, tick) {
     info.push(task ? (task.carrying ? "Taking wool to the barn." : "Herdsman collecting wool.")
       : field.shearingStatus || "Healthy adult sheep grow a fleece every "+FLEECE_DAYS+" days.");
   }
+  if (field.pastureType==="cow-pasture" && total && field.milkStatus) info.push(field.milkStatus);
   if (expecting) info.push(plural(expecting,kind.young,kind.youngs) + " expected.");
   if (total && field.hungry) info.push("Feed shortage. Breeding paused.");
   else if (!total) info.push("Transfer animals here from another pasture.");
