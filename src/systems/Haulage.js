@@ -1,6 +1,7 @@
 import { unproject } from "../world/grid.js";
 import { collectableGoods, atTarget, isStore, priorities, reservations, stockRoom, stockTotal as total } from "./ResourceEconomy.js";
 import { travel } from "./Footpaths.js";
+import { alternatives } from "./production.js";
 
 // Workers fetch their own ingredients. A trip runs from the workplace to
 // the nearest store, granary, barn or producing building that holds the
@@ -18,7 +19,15 @@ export function canSupply(site, item, defs) {
   return def.role === "Storage" || def.role === "Logistics" || Object.hasOwn(def.recipe?.outputs ?? {}, item);
 }
 
-export const wanted = def => def?.recipe?.inputs ?? def?.stocks ?? null;
+// What a workplace fetches. A firewood input also accepts charcoal.
+export function wanted(def) {
+  const items = def?.recipe?.inputs ?? def?.stocks ?? null;
+  if (!items) return null;
+  const all = {...items};
+  for (const [item, amount] of Object.entries(items))
+    for (const option of alternatives(item)) all[option] ??= amount;
+  return all;
+}
 
 // Ingredients this workplace is short of, scarcest first. Aim to keep two
 // batches on hand without overfilling the input buffer.
@@ -35,10 +44,14 @@ export function shortfalls(site, recipe, capacity, inFlight = []) {
   }
   const needs = [];
   for (const [item, amount] of Object.entries(recipe.inputs)) {
-    const coming = inFlight.filter(t => t.item === item).reduce((n, t) => n + t.want, 0);
-    const need = amount * BUFFER_BATCHES - (input[item] ?? 0) - coming;
+    // Firewood and charcoal fill one fuel buffer. Ask for firewood first and
+    // fall back to charcoal when no firewood can be fetched.
+    const options = alternatives(item);
+    const have = options.reduce((n, o) => n + (input[o] ?? 0), 0);
+    const coming = inFlight.filter(t => options.includes(t.item)).reduce((n, t) => n + t.want, 0);
+    const need = amount * BUFFER_BATCHES - have - coming;
     const want = Math.min(LOAD, need, room);
-    if (want > 0) needs.push({item, want, ratio:((input[item] ?? 0) + coming) / amount});
+    if (want > 0) for (const option of options) needs.push({item:option, want, ratio:(have + coming) / amount});
   }
   return needs.sort((a, b) => a.ratio - b.ratio);
 }
