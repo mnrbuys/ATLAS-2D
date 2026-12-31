@@ -208,15 +208,15 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
     villagers: chunks.villagers,
     get terrainDirty() { return chunks.fieldTerrainDirty; },
     // All layers share one Pixi submission, including animated effects.
-    present(camera, now, active, changed, weather, paused) {
+    present(camera, now, active, changed, weather, paused, moving) {
       const effects = !paused && animateBuildings(camera, now);
       if (changed || effects) {
         measure("Renderer: Pixi render", () => app.render());
         renders++;
       }
-      motion.draw(camera, now, active, weather, paused);
+      measure("Overlay: vegetation and water", () => motion.draw(camera, now, active, weather, paused, moving));
     },
-    draw(camera, detailOpacity, animate, recipe, placement, showSubregions) {
+    draw(camera, detailOpacity, moving, recipe, placement, showSubregions, streamOnly) {
       const [a, b, c, d] = camera.projection;
       const [x, y] = camera.screenAt(0, 0);
       matrix.set(a * camera.zoom, b * camera.zoom, c * camera.zoom, d * camera.zoom, x, y);
@@ -228,8 +228,9 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
         showRealm(currentRealm);
         displayedRealm = currentRealm;
       }
-      const result = measure("Map: terrain chunks",()=>chunks.draw(camera, detailOpacity, recipe));
+      const result = measure("Map: terrain chunks",()=>chunks.draw(camera, detailOpacity, recipe, moving, streamOnly));
       pending=result.pending;
+      if (result.unchanged) return result;
       atlas.visible = detailOpacity < 1 || result.basePending;
       drawAtlasSeasons(atlas.visible ? recipe : [], detailOpacity < 1);
       realmSprite.alpha = 1 - detailOpacity;
@@ -244,7 +245,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
       const buildingLod = String(measure("Map: buildings",()=>chunks.structures.draw(camera, snow, placement)));
       if (map.dataset.buildingLod !== buildingLod) map.dataset.buildingLod = buildingLod;
       memory.trim();
-      motion.refresh(camera, animate, result.tier);
+      motion.refresh(result.tier);
       return result;
     },
   };

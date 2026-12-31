@@ -103,23 +103,28 @@ export class ChunkManager {
         .filter(({at:[a,b]})=>a>=0 && b>=0 && a<MAP_WIDTH && b<MAP_HEIGHT);
     };
     const build = (parent, season) => STYLES.map(({size, resolution, step, cache}, tier) =>
-      new ChunkLayer(pixi, parent, (u, v, showRoads = true) => {
+      new ChunkLayer(pixi, parent, function* (u, v, showRoads = true) {
         const surface = makeChunkSurface(u, v, resolution * memory.profile.scale, size, pool.canvases.pop());
         const {context, bounds} = surface;
         const worn = wornSites(bounds);
-        paintGround(context, bounds, step, season, tier === 2, worn);
-        const grass = tier === 2 && season !== "winter" ? paintGrass(context, bounds, season, this.grassCleared, worn) : [];
+        yield* paintGround.steps(context, bounds, step, season, tier === 2, worn);
+        yield;
+        const grass = tier === 2 && season !== "winter"
+          ? (yield* paintGrass.steps(context, bounds, season, this.grassCleared, worn)) : [];
+        yield;
         if (season === "spring") paintSpringFlowers(context, bounds, terrain, waterways, tier, cleared);
         if (showRoads) roadLayer.paint(context, bounds, false, tier, season);
+        yield;
         rapids.paint(context, bounds, tier);
         waterways.paint(context, bounds, tier, grass, this.grassCleared);
         paintShoreDetails(context, bounds, shoreline, waterways, tier, grass, this.grassCleared);
         if (showRoads) roadLayer.paint(context, bounds, true, tier, season);
+        yield;
         const {fields,nearChunk,clearWoody}=vegetationBounds(bounds);
         const nearby = [...buildingManager.buildings.map(buildingBounds).filter(nearChunk), ...fields.map(({box}) => box)];
         const defer = ({x,y,size}) => nearby.some(([l,t,r,b]) =>
           x+size*.5>=l && x-size*.5<=r && y+size*.12>=t && y-size<=b);
-        const plants = paintVegetation(context, bounds, tier, grass, season, cleared, defer, clearWoody, showRoads);
+        const plants = yield* paintVegetation.steps(context, bounds, tier, grass, season, cleared, defer, clearWoody, showRoads);
         const owns = ({x, y}) => {
           const [tx, ty] = unproject(x, y);
           return Math.floor(tx / size) === u && Math.floor(ty / size) === v;
@@ -128,7 +133,7 @@ export class ChunkManager {
         surface.plants = plants.filter(plant => plant.depthSorted || (tier === 2 && owns(plant)));
         if (tier === 2) surface.grass = grass.filter(owns);
         return surface;
-      }, season ? Math.min(cache, 4) : cache, memory, pool));
+      }.bind(this), season ? Math.min(cache, 4) : cache, memory, pool));
     this.layers = build(world);
     this.seasonParent = new pixi.Container();
     world.addChild(this.seasonParent);
@@ -226,7 +231,7 @@ export class ChunkManager {
     this.motionStyle = dominant?.style ?? "";
     return pending;
   }
-  draw(camera, opacity, recipe = []) {
+  draw(camera, opacity, recipe = [], moving = false, streamOnly = false) {
     if (opacity <= 0) {
       for (const layer of this.layers) layer.sync(null);
       this.drawSeasons(null, 0, 0, []);
@@ -241,7 +246,8 @@ export class ChunkManager {
     const fallbackKey = showRoads ? atlasChunkKey : undefined;
     const wanted = centerFirst(chunksFor(bounds, size, showRoads), camera, size);
     const layer = this.layers[tier];
-    const budget = chunkBudget();
+    // Spend more time filling the viewport after input settles.
+    const budget = chunkBudget(undefined, moving ? 5 : 9);
     const count = layer.sync(wanted, tier === 2 ? 2 : 3, fallbackKey, budget);
     const pending = count < wanted.size;
     layer.container.alpha = opacity;
@@ -254,8 +260,11 @@ export class ChunkManager {
     const ready = pending ? new Map([...wanted].filter(([key]) => layer.active.has(key)
       || (fallbackKey && layer.active.has(fallbackKey(key))))) : wanted;
     const seasonalPending = this.drawSeasons(ready, tier, opacity, recipe, fallbackKey, budget);
+    // No scene changes until a complete texture is installed.
+    if (streamOnly && !budget.installed && (pending || seasonalPending)) {
+      return {count, pending:true, basePending:pending, tier, unchanged:true};
+    }
     this.drawDepthFoliage(this.layers,tier,opacity,bounds,this.seasons,recipe,this.buildingManager.buildings);
     return {count, pending: pending || seasonalPending, basePending: pending, tier};
   }
 }
-

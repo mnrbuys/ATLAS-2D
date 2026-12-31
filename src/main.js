@@ -334,6 +334,7 @@ async function start() {
   }
   let lastFrame = performance.now();
   let wasAnimating = false;
+  let streaming = false;
   let previousSeason = "";
   let lastMonth = calendar.month;
   if(profiling)setSceneReader(()=>({
@@ -387,15 +388,22 @@ async function start() {
     inputDirty = false;
     const fieldsChanged = checkFields && measure("Terrain: fields", () => renderer.updateFields(camera, recipe, nextOpacity));
     const animate = camera.zoom >= 3 && !camera.reducedMotion;
-    const redraw = pauseChanged || needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason
+    let redraw = pauseChanged || needsRender || moved || fieldsChanged || buildingOverlayChanged || seasonKey !== previousSeason
       || nextOpacity !== detailOpacity || animate !== wasAnimating;
     const villagersChanged = measure("Renderer: villagers",()=>renderer.villagers.update(population, camera, calendar.tick, moved || needsRender));
-    if (redraw) {
+    if (redraw || streaming) {
       detailOpacity = nextOpacity;
-      const { count, pending, tier } = measure("Renderer: map and buildings", () => renderer.draw(camera, detailOpacity, animate, recipe, buildMenu.placement, subregionToggle.checked));
-      if (map.dataset.lod !== String(tier)) map.dataset.lod = String(tier);
-      hud.update(count, detailOpacity, renderer.realm, subregionToggle.checked ? renderer.subregion : null, subregionToggle.checked);
-      needsRender = pending;
+      const { count, pending, tier, unchanged } = measure("Renderer: map and buildings", () =>
+        renderer.draw(camera, detailOpacity, moved, recipe, buildMenu.placement, subregionToggle.checked, !redraw));
+      redraw = !unchanged;
+      if (redraw) {
+        if (map.dataset.lod !== String(tier)) map.dataset.lod = String(tier);
+        hud.update(count, detailOpacity, renderer.realm, subregionToggle.checked ? renderer.subregion : null, subregionToggle.checked);
+      }
+      // A partial terrain paint needs another draw, not a new camera
+      // or input event for every villager, inspector and tool.
+      streaming = pending;
+      needsRender = false;
     }
     if (redraw || pointerChanged) {
       const hit = pointer && canVisitSubregions() ? renderer.subregionAt(...camera.worldAt(...pointer)) : null;
@@ -419,7 +427,7 @@ async function start() {
       hudWeather = local.type;
     }
     measure("Overlay: weather", () => weatherEffects.draw(local, now, dt, !paused && !camera.reducedMotion, air.wind));
-    measure("Renderer: animation", () => renderer.present(camera, now, animate, redraw || villagersChanged, local, paused));
+    measure("Renderer: animation", () => renderer.present(camera, now, animate, redraw || villagersChanged, local, paused, moved));
     measure("Overlay: clouds", () => clouds.draw(camera, now, moved || pauseChanged, paused, air));
     measure("Overlay: contours", () => contours.draw(camera, now, moved));
     drawBoats(population.villages, camera, calendar.tick, paused ? 0 : dt, detailOpacity);

@@ -1,3 +1,4 @@
+import { chunkMask, stripPainter } from "./chunk-surface.js";
 import { paintWaterDetail } from "./water-detail.js";
 import { BIOME_PALETTES, Biome, TERRAIN_HEIGHT, TERRAIN_SCALE, TERRAIN_WIDTH, TERRAIN_TILE_HEIGHT, TERRAIN_TILE_WIDTH, TERRAIN_TILE_SPAN, TILE_HEIGHT, TILE_WIDTH } from "../config.js";
 import { clamp, fade, hash, mix, perlin } from "../math.js";
@@ -206,7 +207,7 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
   }
   // `worn` lists building footprints ({u0, v0, u1, v1} in map tiles) near the
   // chunk; the ground around them is trampled to bare earth.
-  return (context, [left, top, right, bottom], step, season, close, worn = []) => {
+  return stripPainter(function* (context, [left, top, right, bottom], step, season, close, worn = []) {
     // Shared world-space texel origins keep noise and blending identical across chunk edges.
     const startX = Math.floor(left / step) * step;
     const startY = Math.floor(top / step) * step;
@@ -225,10 +226,13 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
     }
     const winter = season === "winter";
     const channels = waterways.rasterChannels(startX, startY, texture.width, texture.height, step);
+    const inside = chunkMask(left, top, right, bottom, 24 + step * 4);
     for (let y = 0; y < texture.height; y++) {
+      if (y % 8 === 0) yield;
       for (let x = 0; x < texture.width; x++) {
         const px = startX + (x + .5) * step;
         const py = startY + (y + .5) * step;
+        if (!inside(px, py)) continue;
         const mottle = perlin(px / 62, py / 42, 41);
         const warp = perlin(px / 28 + 8, py / 22 - 5, 43);
         const u = px / TILE_WIDTH + py / TILE_HEIGHT - .5 - leftTile;
@@ -273,13 +277,12 @@ export function makeGroundPainter(terrain, shoreline, waterways) {
         }
       }
     }
+    yield;
     texels.putImageData(image, 0, 0);
     context.imageSmoothingEnabled = true;
     context.drawImage(texture, startX, startY, texture.width * step, texture.height * step);
     context.fillStyle = context.createPattern(grain, "repeat");
     context.fillRect(left, top, right - left, bottom - top);
     if (close) paintWaterDetail(context, waterGrid, waterways, startX, startY, texture.width, texture.height, step);
-  };
+  });
 }
-
-

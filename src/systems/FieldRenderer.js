@@ -43,9 +43,9 @@ function localise(shape, u0, v0) {
 
 // Where each side of a field's hedge must be split so that no piece straddles
 // a nearby building (one piece cannot be both behind and in front of it).
-function edgeCuts(field) {
+function edgeCuts(field, nearby) {
   const poly=fieldPoly(field);
-  return poly.map((a,i)=>hedgeCuts(a,poly[(i+1)%poly.length],buildings));
+  return poly.map((a,i)=>hedgeCuts(a,poly[(i+1)%poly.length],nearby));
 }
 
 // The hedge and gates around a field or pasture, as short pieces in map
@@ -222,6 +222,17 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
     if (plan?.revision!==revision || plan.roads!==pastureRoadRevision) {
       const gates=field.pastureType===GARDEN ? pastureGates(field) : (manager.path?.gatesFor ?? pastureGates)(field);
       plan={revision,roads:pastureRoadRevision,gates,key:gates.map(({edge,t})=>`${edge}:${t}`).join(',')};
+      // The path revision changes when buildings or plot boundaries move.
+      // A hedge cut and its relative depth are independent of crop growth.
+      // Allow for projecting roofs, tall towers and the hedge itself.
+      const west = project(field.u0,field.v1)[0]-24, east = project(field.u1,field.v0)[0]+24;
+      const north = project(field.u0,field.v0)[1]-80, south = project(field.u1,field.v1)[1]+80;
+      plan.nearby = buildings.filter(b => project(b.u1,b.v0)[0]>=west && project(b.u0,b.v1)[0]<=east
+        && project(b.u1,b.v1)[1]>=north && project(b.u0,b.v0)[1]<=south);
+      if (field.pastureType !== GARDEN) {
+        plan.cuts = edgeCuts(field,plan.nearby);
+        plan.cutKey = plan.cuts.map(edge=>edge.map(t=>t.toFixed(4)).join(",")).join(";");
+      }
       gatePlans.set(field,plan);
     }
     return plan;
@@ -269,8 +280,7 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
         const growth = !orchard && !forest && !pasture && !garden && !field.pass && lod === 0 ? Math.floor(fieldGrowthPercent(field,manager.tick)/10)/10 : 0;
         const wind = !orchard && !forest && !pasture && !garden && lod === 0 && camera.zoom >= 3 && !camera.reducedMotion;
         // Hedges are re-cut when a building is placed or removed beside them.
-        const cuts = garden || forest ? null : edgeCuts(field);
-        const cutKey = cuts ? cuts.map(edge=>edge.map(t=>t.toFixed(4)).join(",")).join(";") : "";
+        const {cuts,cutKey} = plan;
         // A pasture is redrawn when an animal is born or grows a stage.
         const key = (garden ? [GARDEN,gardenTier(field.house),phase,frost,plan.key]
           : orchard ? [ORCHARD,field.crop,frost,plan.key,cutKey,buildings.length]
@@ -313,7 +323,11 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
           const {sprite,a,b}=piece;
           if (piece.start) indexHedge(piece);
           if (sprite.parent !== depthLayer) {depthLayer.addChild(sprite);changed = true;}
-          const depth = piece.depth ?? hedgeDepth(a,b,buildings);
+          if (piece.depth == null && (piece.move || piece.depthPlan !== plan)) {
+            piece.hedgeDepth = hedgeDepth(a,b,plan.nearby);
+            piece.depthPlan = plan;
+          }
+          const depth = piece.depth ?? piece.hedgeDepth;
           if (sprite.zIndex !== depth || sprite.alpha !== alpha) changed = true;
           sprite.zIndex = depth;
           sprite.alpha = alpha;
@@ -338,4 +352,3 @@ export function createFieldRenderer(pixi, world, manager, terrain, waterways, me
     },
   };
 }
-
