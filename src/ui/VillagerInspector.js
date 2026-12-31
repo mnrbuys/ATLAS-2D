@@ -1,3 +1,4 @@
+import { buildingDescription } from "./BuildingGuide.js";
 import { BUILDINGS } from "../systems/BuildingManager.js";
 import { HIGH_MORALE, LOW_MORALE, centre, entertainment, experience, fullName, generations, isChild, level, occupation, skill, workRate } from "../systems/Villagers.js";
 import { project, unproject } from "../world/grid.js";
@@ -245,8 +246,9 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     }
   }
 
-  function update() {
-    nearby = active() && population.near(...unproject(camera.x,camera.y));
+  let lastPoint, hovered;
+  function update(home, mapRenderer) {
+    nearby = home && ((active() && population.near(...unproject(camera.x,camera.y))) || home);
     roster.hidden = !nearby;
     if (nearby) {
       const text = "Villagers "+nearby.residents.length+"  ·  "+nearby.morale+"% morale";
@@ -254,13 +256,23 @@ export function createVillagerInspector(map, camera, population, renderer, focus
     }
     updateStaff(manager.selected);
     const p = pointer && pick(...pointer);
-    tip.hidden = !p;
-    map.classList.toggle("over-villager",!!p);
-    if (p) {
-      tip.textContent = fullName(p)+" · "+p.tier;
-      tip.style.left = Math.max(5,Math.min(innerWidth-tip.offsetWidth-5,pointer[0]+12))+"px";
-      tip.style.top = Math.max(5,pointer[1]-40)+"px";
+    // Pixel picking can read back canvas data. Only repeat it when the
+    // pointer or the map beneath it moves.
+    const point = !p && home && pointer && canPick() ? camera.worldAt(...pointer) : null;
+    if (!point) lastPoint = hovered = null;
+    else if (!lastPoint || point[0]!==lastPoint[0] || point[1]!==lastPoint[1]) {
+      lastPoint = point;
+      hovered = mapRenderer.buildingAt(...point);
     }
+    const entry = BUILDINGS[hovered?.type];
+    tip.hidden = !p && !entry;
+    map.classList.toggle("over-villager",!!p);
+    if (p || entry) {
+      tip.textContent = p ? fullName(p)+" · "+p.tier : entry.name+" · "+buildingDescription(entry);
+      tip.style.left = Math.max(5,Math.min(innerWidth-tip.offsetWidth-5,pointer[0]+12))+"px";
+      tip.style.top = Math.max(5,pointer[1]-tip.offsetHeight-10)+"px";
+    }
+    return nearby;
   }
 
   return {

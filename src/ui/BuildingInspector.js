@@ -1,3 +1,4 @@
+import { buildingDescription } from "./BuildingGuide.js";
 import { churches } from "../systems/Churches.js";
 import { houseMaterials, materialsText } from "../systems/Housing.js";
 import { createShippingPanel } from "./ShippingPanel.js";
@@ -283,6 +284,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     syncGardenButton();
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];
+    el("function").textContent = buildingDescription(BUILDINGS[selected.type]);
     el("title").textContent = selected.npcTown ? name : name + " #" + selected.id;
     const tier=BUILDINGS[selected.type].housingTier ?? BUILDINGS[selected.type].churchTier;
     el("category").textContent = BUILD_CATEGORIES.find(entry => entry.id === category).name + " · " +

@@ -6,7 +6,7 @@ import { DIAGONAL_FRAME, PLACEMENT_CELL_SIZE, project, terrainDetailTier, withGr
 import { fieldCorners } from "./FieldManager.js";
 import { cargoLayout } from "../render/cargo-yard.js";
 import { isHarbourWarehouse } from "./ResourceEconomy.js";
-import { BUILDINGS, constructionPhase, buildingModelSize, buildingOrigin, entranceSegment } from "./BuildingManager.js";
+import { BUILDINGS, buildingFootprint, constructionPhase, buildingModelSize, buildingOrigin, entranceSegment } from "./BuildingManager.js";
 import { boatModel, heave, paintBoat } from "../render/boat-art.js";
 import { makeBuildingSurface, structureSurface } from "../render/building-art.js";
 import { isChurch, paintPlacedBuilding, placedArtBounds } from "../render/building-scale.js";
@@ -52,6 +52,35 @@ const painters={school:makeSchoolSurface,"builders-workshop":makeBuildersWorksho
   bloomery:makeBloomerySurface,'potters-workshop':makePottersSurface,blacksmith:makeBlacksmithSurface,tavern:makeTavernSurface,
   'trade-house':makeMarketHallSurface,'hunters-lodge':makeHuntersLodgeSurface,fishery:makeFisherySurface,'sawyer-yard':makeSawyerSurface,'firewood-yard':makeFirewoodYardSurface,
   ...Object.fromEntries(HARBOUR_TYPES.map(type=>[type,makeHarbourSurface]))};
+function painterFor(type) {
+  if (BUILDINGS[type]?.beds) return housePainter(type);
+  if (isChurch(type)) return makeChurchSurface;
+  return painters[type] ?? (isPasture(type) ? makePastureSurface : makeBuildingSurface);
+}
+
+// Render the completed model without a Pixi texture, then discard the large
+// working surface. Crop transparent painter margins before fitting the icon.
+export function paintThumbnail(type, canvas) {
+  const site={type,rotation:0,...buildingFootprint(type,0,0,0),waterEdge:1,wet:true,stage:0,cell:[0,0]};
+  const seed=siteSeed(site);
+  site.appearanceSeed=hovelAppearance(seed);
+  site.architectureStyle=architectureFor(site,null,0,true);
+  const {canvas:source}=paintPlacedBuilding(painterFor(type),site,false,0,seed,true);
+  const {width:w,height:h}=source;
+  const rgba=source.getContext("2d").getImageData(0,0,w,h).data;
+  let l=w,r=0,t=h,b=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    if(rgba[4*(y*w+x)+3]<45)continue;
+    l=Math.min(x,l);r=Math.max(x,r);t=Math.min(t,y);b=Math.max(b,y);
+  }
+  if(l>r)return;
+  const sw=r-l+1,sh=b-t+1;
+  const scale=Math.min((canvas.width-8)/sw,(canvas.height-8)/sh);
+  const ctx=canvas.getContext("2d");
+  ctx.imageSmoothingQuality="high";
+  ctx.drawImage(source,l,t,sw,sh,(canvas.width-sw*scale)/2,(canvas.height-sh*scale)/2,sw*scale,sh*scale);
+}
+
 const previewSensitive=type=>type==='water-mill'||type==='windmill'||type==='fishery';
 // Open sites with no door of their own. Waterfront decks meet roads at their
 // landward edge directly, so they get no gravel entrance path either.
@@ -160,7 +189,6 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
     const diagonal=Boolean(site.poly);
     const [width,depthSpan]=buildingModelSize(site);
     const house=BUILDINGS[type]?.beds;
-    const church=isChurch(type);
     // Waterfront works paint their own construction stages (piles, part-laid
     // deck) and take no shrubs, which would otherwise land in the water.
     // A quay's deck depends on which neighbours it joins and whether it is wet.
@@ -177,7 +205,7 @@ export function createBuildingRenderer(pixi,world,manager,memory=new TextureBudg
       // Quay planks are laid in world cells so joined quays continue them.
       ...(harbour?{waterDepth,stage:phase,joins,wet,cell:[Math.round(site.u0/PLACEMENT_CELL_SIZE),Math.round(site.v0/PLACEMENT_CELL_SIZE)]}:{})};
     const variant=house?`${appearanceSeed.seed}/${appearanceSeed.variant}/${appearanceSeed.roof}/${appearanceSeed.wall}/${appearanceSeed.timber}/${appearanceSeed.detail}/v3`:seed??plan?.key??'';
-    const paint=house?housePainter(type):church?makeChurchSurface:painters[type]??(plan?makePastureSurface:makeBuildingSurface);
+    const paint=painterFor(type);
     return cached([type,local.upgradeTo,visualStage,style.key,rotation,waterEdge,waterDepth,joins,wet,local.u1,local.v1,lod,frozen,variant,loads,greenery,stallCanopy,previewSensitive(type)&&previewing,diagonal?'diagonal':'','path'].join('/'),()=>
       // Diagonal sites paint the same model through a 45° ground frame.
       withGroundFrame(diagonal?DIAGONAL_FRAME:null,()=>{
