@@ -90,6 +90,10 @@ const catalog = [
 const ARCHITECTURE={"water-mill":"mill",blacksmith:"forge",bloomery:"forge",farmhouse:"longhouse","small-farmhouse":"longhouse",granary:"longhouse",barn:"hip-barn",bakery:"bakery","sawyer-yard":"saw-shed","deep-mine":"mine-headgear"};
 // Storage capacity where it differs from the role default.
 const CAPACITY={"small-granary":15,"small-storehouse":30,storehouse:120,"small-harbour-warehouse":80,"harbour-warehouse":240};
+// Batch length in working days where it differs from the default. Splitting
+// and stacking logs is quick work: a firewood yard turns 2 logs into 8
+// bundles every 2 days per worker, enough for about 16 hovels in winter.
+const BATCH_DAYS={"firewood-yard":2};
 // Goods a service building keeps on hand. The innkeeper fetches ale from
 // the brew house or a store and keeps up to two barrels' worth of five.
 const STOCKS={tavern:{Ale:5}};
@@ -102,7 +106,7 @@ export const BUILDINGS=Object.freeze(Object.fromEntries(catalog.map(([id,name,ca
   id,name,category,width,height,appearance,role,constraint,architecture:ARCHITECTURE[id]??appearance,
   // Every recipe with ingredients draws on real stock; nothing is conjured.
   collectable:COLLECTABLE[id],
-  recipe:outputs?{inputs,outputs,anyInput:inputMode==="any",days:constraint==="rock"?6:4,stockBacked:Object.keys(inputs).length>0}:null,
+  recipe:outputs?{inputs,outputs,anyInput:inputMode==="any",days:BATCH_DAYS[id]??(constraint==="rock"?6:4),stockBacked:Object.keys(inputs).length>0}:null,
   stocks:STOCKS[id]??null,
   capacity:CAPACITY[id]??(role==="Storage"||role==="Logistics"?60:20),
   beds:homes[id]?.beds, housingTier:homes[id]?.tier, upgradeTo:churches[id]?.upgradeTo ?? homes[id]?.upgradeTo,
