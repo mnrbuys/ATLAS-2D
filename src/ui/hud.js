@@ -62,54 +62,72 @@ export function createHud(camera, roads, riverNames, towns, locations = atlasPla
     }
   }
 
-  function setupLabels() {
-    const entries = [];
-    for (const place of places) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.place = place.id;
-      button.setAttribute("aria-pressed", String(place === selected));
-      const detail = document.createElement("span");
-      const name = document.createElement("strong");
-      name.textContent = place.name;
-      const kind = document.createElement("small");
-      kind.textContent = place.kind;
-      detail.append(name, kind);
-      button.append(icon(place.icon), detail, icon("chevron", "chevron"));
-      button.addEventListener("click", () => {
-        choosePlace(place);
-        placesToggle.setAttribute("aria-expanded", "false");
-      });
-      entries.push({place,button});
-      if (place.viewpoint) continue;
-
-      const label = document.createElement(place.region ? "div" : "button");
-      label.className = `map-label ${place.region ? "region" : "town"}`;
-      if (place.region) {
-        label.textContent = place.name;
-        const small = document.createElement("small");
-        small.textContent = place.kind;
-        label.append(small);
-      } else {
-        label.type = "button";
-        label.dataset.place = place.id;
-        label.setAttribute("aria-pressed", String(place === selected));
-        label.title = `Center on ${place.name}`;
-        const seal = document.createElement("span");
-        seal.className = "town-seal";
-        seal.append(icon(place.icon));
-        const nameLabel = document.createElement("span");
-        nameLabel.className = "town-name";
-        nameLabel.textContent = place.name;
-        const kindLabel = document.createElement("span");
-        kindLabel.className = "map-kind";
-        kindLabel.textContent = place.kind;
-        label.append(seal, nameLabel, kindLabel);
-        label.addEventListener("click", () => choosePlace(place));
-      }
-      mapLabels.push({label, ...place, town: !place.region});
-      labels.append(label);
+  const entries = [];
+  let home = null;
+  function addPlace(place) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.place = place.id;
+    button.setAttribute("aria-pressed", String(place === selected));
+    const detail = document.createElement("span");
+    const name = document.createElement("strong");
+    name.textContent = place.name;
+    const kind = document.createElement("small");
+    kind.textContent = place.kind;
+    detail.append(name, kind);
+    button.append(icon(place.icon), detail, icon("chevron", "chevron"));
+    button.addEventListener("click", () => {
+      choosePlace(place);
+      placesToggle.setAttribute("aria-expanded", "false");
+    });
+    entries.push({place,button});
+    if (place.viewpoint) return;
+    const label = document.createElement(place.region ? "div" : "button");
+    label.className = `map-label ${place.region ? "region" : "town"}`;
+    if (place.region) {
+      label.textContent = place.name;
+      const small = document.createElement("small");
+      small.textContent = place.kind;
+      label.append(small);
+    } else {
+      label.type = "button";
+      label.dataset.place = place.id;
+      label.setAttribute("aria-pressed", String(place === selected));
+      label.title = `Center on ${place.name}`;
+      const seal = document.createElement("span");
+      seal.className = "town-seal";
+      seal.append(icon(place.icon));
+      const nameLabel = document.createElement("span");
+      nameLabel.className = "town-name";
+      nameLabel.textContent = place.name;
+      const kindLabel = document.createElement("span");
+      kindLabel.className = "map-kind";
+      kindLabel.textContent = place.kind;
+      label.append(seal, nameLabel, kindLabel);
+      label.addEventListener("click", () => choosePlace(place));
     }
+    mapLabels.push({label, ...place, town: !place.region});
+    labels.append(label);
+  }
+
+  function setHome(name, centre) {
+    const [x,y] = project(...centre);
+    home = {id:"player-home", name, kind:"Home settlement", icon:"house", x, y, home:true};
+    places.push(home);
+    addPlace(home);
+    const {button} = entries.at(-1);
+    directory.prepend(button);
+    const label = mapLabels.at(-1).label;
+    label.title = "Return home to " + name;
+    for (const node of [label, button]) node.querySelectorAll(".icon").forEach(drawIcon);
+    el("place-search").dispatchEvent(new Event("input"));
+    el("recenter").title = "Return home to " + name + " (R)";
+    el("recenter").setAttribute("aria-label", "Return home to " + name);
+    selectPlace(home);
+  }
+
+  function setupLabels() {
+    for (const place of places) addPlace(place);
     // Alphabetise the directory independently of map label priority.
     entries.sort((a,b) => a.place.name.localeCompare(b.place.name, "en"));
     directory.replaceChildren(...entries.map(entry => entry.button));
@@ -187,12 +205,13 @@ export function createHud(camera, roads, riverNames, towns, locations = atlasPla
   }
 
   function resetCamera() {
+    if (home) return choosePlace(home);
     selectPlace(places[0]);
     camera.fitIsland();
   }
 
   function centerDetailed() {
-    choosePlace(selected.region ? places[0] : selected);
+    choosePlace(selected.region ? home ?? places[0] : selected);
   }
 
   function centerRegional() {
@@ -255,7 +274,7 @@ export function createHud(camera, roads, riverNames, towns, locations = atlasPla
       const [x, y] = camera.screenAt(item.x, item.y);
       const margin = camera.narrow ? 27 : 42;
       const outside = x < margin || x > camera.width - margin || y < 73 || y > camera.height - 48;
-      const opacity = item.town ? clamp((.96 - camera.zoom) / .30, 0, 1)
+      const opacity = item.home ? 1 : item.town ? clamp((.96 - camera.zoom) / .30, 0, 1)
         : item.region ? clamp((.63 - camera.zoom) / .23, 0, 1) : paperOpacity;
       const half = item.town ? Math.max(24, item.name.length * 4 + 6) * labelScale : 0;
       const collides = item.town && camera.zoom < .18
@@ -265,7 +284,8 @@ export function createHud(camera, roads, riverNames, towns, locations = atlasPla
       if (item.town) markers.push([x, y, half]);
       occupied.push([x, item.town ? y - 20 : y, item.name.length * (item.town ? 3.6 : 5.5) + 12, item.town ? 15 : 19]);
       item.label.style.opacity = opacity;
-      item.label.style.transform = `translate(${x}px,${y}px) translate(-50%,${item.town ? "-30px" : "-50%"}) scale(${labelScale}) rotate(${item.angle ?? 0}deg)`;
+      const offset = item.home ? -(36 + camera.zoom * 9)+"px" : item.town ? "-30px" : "-50%";
+      item.label.style.transform = `translate(${x}px,${y}px) translate(-50%,${offset}) scale(${labelScale}) rotate(${item.angle ?? 0}deg)`;
     }
     const riverOpacity = fade(clamp((camera.zoom - RIVER_LABEL_ZOOM) / (RIVER_LABEL_FULL_ZOOM - RIVER_LABEL_ZOOM), 0, 1));
     const riverBounds = riverOpacity > 0 ? camera.bounds() : null;
@@ -360,6 +380,6 @@ export function createHud(camera, roads, riverNames, towns, locations = atlasPla
     return true;
   }
 
-  return {refreshRoads: () => updateRoadTimes(selected), labels, update, resetCamera, focusPlace, addSubregionLabels, visitSubregion,
+  return {refreshRoads: () => updateRoadTimes(selected), labels, update, setHome, resetCamera, focusPlace, addSubregionLabels, visitSubregion,
     onVisitSubregion(callback) { visitHook = callback; } };
 }

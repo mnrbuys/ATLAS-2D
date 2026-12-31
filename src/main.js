@@ -372,8 +372,8 @@ async function start() {
     const moved = controls.step(dt);
     if (moved) {
       buildMenu.update();
-      founding.refresh();
     }
+    if (moved || pointerChanged || needsRender) founding.refresh(pointer);
     const buildingOverlayChanged = renderer.buildingOverlayChanged(buildMenu.placement);
     const targetOpacity = opacityAt(camera.zoom);
     const blend = 1 - Math.exp(-dt * 9.8);

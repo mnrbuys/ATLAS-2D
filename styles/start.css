@@ -94,3 +94,40 @@ body.pre-founding .field-toolbar { display: none; }
 #game-toast[hidden] { display: none; }
 
 .title-preview { color: inherit; font-weight: 600; padding: 9px; text-decoration: underline; text-underline-offset: 3px; }
+
+#founding-preview {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+  color: #9bdf72;
+}
+#founding-preview.blocked { color: #ff6756; }
+.square-base, .square-flag { position:absolute; overflow:visible; }
+.square-base { left: 0; top: 0; transform-origin: 0 0; opacity: .87; }
+.square-flag { left: -4px; top: -38px; filter: drop-shadow(1px 2px 2px #31231088); }
+#map.founding-site:not(.grabbing) { cursor: crosshair; }
+#name-settlement { width: min(390px, calc(100vw - 24px)); padding: 22px; font-size: 14px; }
+#name-settlement::backdrop { background: #10190fb3; }
+#name-settlement h2 { margin: 0; font: 700 28px var(--serif); }
+#name-district { margin: 4px 0 20px; color: #684c30; }
+.name-row { display: flex; gap: 8px; margin-top: 6px; }
+.name-row:last-child { margin-top: 20px; justify-content: space-between; flex-wrap: wrap; }
+.name-row input, .name-row button {
+  font: inherit;
+  border: 1px solid #896a41;
+  border-radius: 3px;
+  padding: 9px;
+  background: #efdfb9;
+  color: #392815;
+}
+.name-row input { min-width: 0; flex: 1; background: #fff5d9; }
+.name-row button { cursor: pointer; }
+.name-row button[type=submit] { background: #3e5233; color: #fff3d6; }
+.map-label.town[data-place="player-home"] .town-name {
+  max-width: min(220px, 58vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#map:is(.placing-building,.placing-road,.placing-field,.demolishing-road) ~ #labels .map-label.town[data-place="player-home"] { pointer-events: none; }
