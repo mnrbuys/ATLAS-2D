@@ -53,7 +53,7 @@ export function order(v,{source,destination,item,count,offer},commit=false){
   }
   return "";
 }
-const sourcesFor=item=>({"Wheat Grain":"Wheat field","Rye Grain":"Rye field",Barley:"Barley field",Carcasses:"Barn",Hides:"Barn"})[item]??
+const sourcesFor=item=>({"Wheat Grain":"Wheat field","Rye Grain":"Rye field",Barley:"Barley field",Carcasses:"Barn",Hides:"Barn","Raw Milk":"Barn"})[item]??
   Object.values(BUILDINGS).filter(d=>d.recipe?.outputs[item]).map(d=>d.name).join(" or ");
 export function productionRows(v){
   const trips=tasks(v);

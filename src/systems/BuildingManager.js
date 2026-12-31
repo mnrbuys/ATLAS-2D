@@ -44,7 +44,8 @@ const catalog = [
   // The barn stores milk, wool, carcasses and hides. Its herdsman milks the
   // cattle and feeds the pastures with grain fetched straight from the granary.
   ["barn","Barn","livestock",4,6,"barn","Storage"],
-  ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{},{"Raw Milk":2}],
+  // Cattle make no goods on their own: the barn's herdsman milks them.
+  ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry"],
   ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry"],
   ["dairy","Dairy","livestock",4,4,"cottage","Food Production",null,{"Raw Milk":2},{Cheese:1}],
   ["butcher","Butcher","livestock",4,4,"workshop","Food Production",null,{Carcasses:1},{Meat:4}],
