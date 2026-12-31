@@ -12,6 +12,7 @@ import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure
 import { isHarbourWarehouse, stockRoom } from "./ResourceEconomy.js";
 import { advanceProduction, batchInputs } from "./production.js";
 import { supplyWorkshops, wanted } from "./Haulage.js";
+import { storageStatus } from "./storage-status.js";
 
 export const BUILD_CATEGORIES = Object.freeze([
   {id:"housing",name:"Housing",icon:"\uD83C\uDFE0"},
@@ -40,8 +41,8 @@ const catalog = [
   ["bakery","Bakery","food",4,4,"workshop","Food Production",null,{Flour:2,Firewood:1},{Bread:3}],
   ["malthouse","Malthouse","food",4,6,"workshop","Mid Production",null,{Barley:2},{Malt:2}],
   ["brew-house","Brew House","food",4,5,"workshop","Food Production",null,{Malt:2},{Ale:2}],
-  // The barn stores wool, carcasses and hides. Its herdsman feeds
-  // the pastures with grain fetched straight from the granary.
+  // The barn stores milk, wool, carcasses and hides. Its herdsman milks the
+  // cattle and feeds the pastures with grain fetched straight from the granary.
   ["barn","Barn","livestock",4,6,"barn","Storage"],
   ["cow-pasture","Cow Pasture","livestock",12,8,"pasture","Husbandry",null,{},{"Raw Milk":2}],
   ["sheep-pasture","Sheep Pasture","livestock",12,8,"pasture","Husbandry"],
@@ -280,6 +281,7 @@ export function productionStatus(building, sources=[]){
       ? "Looking for nearby mature trees." : "Designate a forestry plot in this settlement.");
   }
   if(isHarbourWarehouse(building))return "Shipping cargo · "+total(building.inventory.output)+" / "+capacity;
+  if(!recipe&&BUILDINGS[building.type].role==="Storage")return storageStatus(building,BUILDINGS[building.type]);
   if(!recipe)return "No production recipe";
   if(building.productionPaused)return "Paused · "+Math.floor(building.progress/recipe.days*100)+"%";
   if(!building.workRate)return "Waiting for workers";
