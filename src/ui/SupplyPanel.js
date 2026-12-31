@@ -4,7 +4,7 @@ import { collectableGoods, goods, isStore, priorities, stockReport, stockTotal, 
 
 const suppliers = new Map([
   ["Wheat Grain", ["Granary"]], ["Barley", ["Granary"]],
-  ["Carcasses", ["Barn"]],
+  ["Carcasses", ["Barn"]], ["Raw Milk", ["Barn"]],
 ]);
 for (const def of Object.values(BUILDINGS)) {
   for (const item of collectableGoods(def)) {
