@@ -5,6 +5,7 @@ import { world } from "./settlement-fixture.js";
 import { serializeGame, applyGame } from "../src/systems/SaveGame.js";
 import { squareCentre } from "../src/systems/hamlet.js";
 import { project } from "../src/world/grid.js";
+import { COUNTRYSIDE_ZOOM, DETAIL_THRESHOLD, TERRAIN_FADE_END } from "../src/config.js";
 import { Camera } from "../src/camera/camera.js";
 import { createHud } from "../src/ui/hud.js";
 import { createFounding } from "../src/ui/Founding.js";
@@ -127,7 +128,14 @@ test("zoom, cross districts, reject water, cancel or name a site and return home
   loaded.hud.update(0,1,null,null,false);
   assert.deepEqual([loaded.camera.x,loaded.camera.y],project(...squareCentre(data.founding.square)));
   const banner=loaded.el("labels").children.find(n=>n.dataset.place==="player-home");
-  assert.ok(!banner.hidden);
+  assert.equal(banner.hidden,true);
+  for (const [zoom,hidden] of [[DETAIL_THRESHOLD,false],[TERRAIN_FADE_END,false],
+    [TERRAIN_FADE_END-.01,true],[COUNTRYSIDE_ZOOM,false],[DETAIL_THRESHOLD+.01,true]]) {
+    loaded.camera.flyTo(loaded.camera.x,loaded.camera.y,zoom);
+    loaded.camera.snapToTarget();
+    loaded.hud.update(0,1,null,null,false);
+    assert.equal(banner.hidden,hidden,"Home banner at zoom "+zoom);
+  }
   assert.equal(banner.children[1].textContent,"Oak Hollow");
   assert.equal(banner["aria-pressed"],"true");
 });

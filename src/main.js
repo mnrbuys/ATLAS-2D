@@ -430,7 +430,7 @@ async function start() {
       if (!inspect) return;
       inspector.update(camera, renderer.fieldLod);
       buildingInspector.update();
-      settlementHud.update(villagers.update(founding.village,renderer));
+      settlementHud.update(villagers.update(founding.village));
     });
     wasAnimating = animate;
     previousSeason = seasonKey;
