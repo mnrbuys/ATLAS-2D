@@ -21,6 +21,7 @@ import { Villagers } from "./systems/Villagers.js";
 import { foundTowns } from "./systems/village-sites.js";
 import { BuildingManager } from "./systems/BuildingManager.js";
 import { createBuildMenu } from "./ui/BuildMenu.js";
+import { createSettlementHud } from "./ui/SettlementHud.js";
 import { createVillagerInspector } from "./ui/VillagerInspector.js";
 import { createBuildingInspector } from "./ui/BuildingInspector.js";
 import { createFieldInspector } from "./ui/FieldInspector.js";
@@ -175,6 +176,7 @@ async function start() {
     fieldTool.cancel();
     roadTool.cancel();
   });
+  const settlementHud = createSettlementHud();
   const villagers = createVillagerInspector(map, camera, population, renderer.villagers, site => {
     roadTool.cancel();
     fieldTool.cancel();
@@ -428,7 +430,7 @@ async function start() {
       if (!inspect) return;
       inspector.update(camera, renderer.fieldLod);
       buildingInspector.update();
-      villagers.update();
+      settlementHud.update(villagers.update(founding.village,renderer));
     });
     wasAnimating = animate;
     previousSeason = seasonKey;

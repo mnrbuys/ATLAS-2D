@@ -1,7 +1,8 @@
 import { churches } from "../systems/Churches.js";
 import { houseMaterials, housingTiers, materialsText } from "../systems/Housing.js";
 import { placementGrid } from "../render/placement-grid.js";
-import { buildingLOD } from "../systems/BuildingRenderer.js";
+import { buildingDescription } from "./BuildingGuide.js";
+import { buildingLOD, paintThumbnail } from "../systems/BuildingRenderer.js";
 import { BUILD_CATEGORIES, BUILDINGS, buildingFootprint, entranceSegment, placementHint } from "../systems/BuildingManager.js";
 import { PLACEMENT_CELL_SIZE, PLACEMENT_CELLS_PER_TILE, project, snapPlacementCell, unproject } from "../world/grid.js";
 import { randomStallAppearance } from "../world/market-stall.js";
@@ -69,6 +70,34 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   const cancel = root.querySelector("#build-cancel");
   const status = root.querySelector("#build-status");
   const categories = new Map();
+  const guide = document.getElementById("building-guide");
+  const thumbnails = new Map();
+  let frame;
+  function fillThumbnails() {
+    cancelAnimationFrame(frame);
+    if(drawer.hidden)return;
+    const pending=[...list.querySelectorAll("canvas[data-type]")].filter(c=>!thumbnails.has(c.dataset.type));
+    function drawNext(){
+      if(drawer.hidden || !pending.length)return;
+      const canvas=pending.shift();
+      paintThumbnail(canvas.dataset.type,canvas);
+      thumbnails.set(canvas.dataset.type,canvas);
+      if(pending.length)frame=requestAnimationFrame(drawNext);
+    }
+    if(pending.length)frame=requestAnimationFrame(drawNext);
+  }
+
+  function showGuide(item,text) {
+    const rect=item.getBoundingClientRect();
+    guide.textContent=text;
+    guide.hidden=false;
+    const left=Math.min(innerWidth-guide.offsetWidth-8,Math.max(8,rect.left));
+    const top=rect.top>guide.offsetHeight+12 ? rect.top-guide.offsetHeight-6 : rect.bottom+6;
+    guide.style.left=left+"px";
+    guide.style.top=top+"px";
+  }
+  function hideGuide(){guide.hidden=true;}
+  drawer.addEventListener("scroll",hideGuide);
   let currentCategory = BUILD_CATEGORIES[0].id;
   let blueprint = null;
   let heading = 0;
@@ -86,6 +115,7 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
       if (active && focusTab) tab.focus();
     }
     list.setAttribute("aria-labelledby", "build-tab-" + id);
+    hideGuide();
     list.replaceChildren();
     let tier;
     for (const entry of Object.values(BUILDINGS)) {
@@ -115,10 +145,24 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
           + ((entry.constraint || entry.id==="forester" || entry.id==="logging-camp") ? " · " + placementHint(entry.id) : "")
         : entry.housingTier>=2 ? `${occupancy} beds · ${materialsText(houseMaterials(entry.id))}`
         : `${occupancy} beds · Can upgrade to Tier 2`;
-      item.append(name, description);
+      const thumb=thumbnails.get(entry.id) ?? document.createElement("canvas");
+      if(!thumbnails.has(entry.id)){
+        thumb.dataset.type=entry.id;
+        thumb.width=144;
+        thumb.height=124;
+        thumb.setAttribute("aria-hidden","true");
+      }
+      const hint=buildingDescription(entry);
+      item.setAttribute("aria-description",hint);
+      item.append(name, description, thumb);
+      item.addEventListener("pointerenter",()=>showGuide(item,hint));
+      item.addEventListener("pointerleave",hideGuide);
+      item.addEventListener("focus",()=>showGuide(item,hint));
+      item.addEventListener("blur",hideGuide);
       item.addEventListener("click", () => start(entry));
       list.append(item);
     }
+    fillThumbnails();
   }
   for (const category of BUILD_CATEGORIES) {
     const tab = document.createElement("button");
@@ -144,6 +188,8 @@ export function createBuildMenu(root, map, camera, manager, {focus, onStart}) {
   showCategory(currentCategory);
   function open(value) {
     drawer.hidden = !value;
+    hideGuide();
+    fillThumbnails();
     button.setAttribute("aria-expanded", String(value));
     if (value) {
       status.textContent = "";

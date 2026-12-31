@@ -85,6 +85,7 @@ export class Village {
   residents = [];
   records = [];
   history = [];
+  eventCount = 0;
   portions = 0;
   // Servings left in the barrel the innkeeper has broached.
   aleServings = 0;
@@ -190,6 +191,7 @@ export class Village {
   }
 
   note(message) {
+    this.eventCount++;
     this.history.unshift(message);
     this.history.length = Math.min(6, this.history.length);
   }

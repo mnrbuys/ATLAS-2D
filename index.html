@@ -51,6 +51,13 @@
     <canvas class="icon" data-icon="keyboard" aria-hidden="true"></canvas><span class="help-label">Controls</span>
   </button>
 </header>
+<section class="build-paper" id="settlement-report" aria-labelledby="report-title" hidden>
+  <div class="build-heading"><div><small id="report-village"></small><h2 id="report-title"></h2></div>
+    <button type="button" id="report-close" aria-label="Close report">×</button>
+  </div>
+  <div id="report-body"></div>
+</section>
+<p id="building-guide" role="tooltip" hidden></p>
 <p id="game-toast" class="build-paper" role="status" hidden></p>
 
 <aside class="sidebar panel directory" aria-label="Map directory">
@@ -60,6 +67,15 @@
     <div><dt>Chunks</dt><dd id="chunks">0</dd></div>
   </dl>
   <button type="button" id="village-roster" aria-haspopup="dialog" hidden></button>
+  <div id="settlement-tools" hidden>
+    <button id="resource-toggle" type="button" aria-expanded="false" aria-controls="settlement-report">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M8 4.5l9 5v4"/></svg>Resources
+    </button>
+    <button id="event-toggle" type="button" aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="settlement-report">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11a7 7 0 0 1 14 0q0 4 2 6H3q2-2 2-6M9 20q3 4 6 0M12 2v2"/></svg>
+      <span id="event-badge" hidden></span>
+    </button>
+  </div>
   <button type="button" class="mobile-directory" id="places-toggle" aria-expanded="false" aria-controls="directory-places">Places<canvas class="icon" data-icon="chevron" aria-hidden="true"></canvas></button>
   <div id="directory-places" class="directory-places">
     <h2>Places of interest</h2>
@@ -197,6 +213,7 @@
     <div>
       <h2 id="building-title"></h2>
       <p id="building-category"></p>
+      <p id="building-function"></p>
     </div>
     <button type="button" id="building-close" class="build-close" aria-label="Close building inspector">×</button>
   </div>
