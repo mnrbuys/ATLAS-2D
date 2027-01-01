@@ -19,6 +19,8 @@ const STYLE = `
 #resource-hud li canvas{width:${SIZE}px;height:${SIZE}px;flex:none}
 #resource-hud li output{min-width:2ch;font-variant-numeric:tabular-nums}
 #resource-hud li.rh-changed output{color:#e8c66a}
+#resource-name{position:fixed;z-index:25;pointer-events:none;padding:5px 9px;border:1px solid #b7995d;
+  border-radius:4px;background:#22291e;color:#fff1cd;font:600 13px Georgia,serif;box-shadow:0 3px 10px #151e1a80}
 #resource-hud .rh-empty{opacity:.7;font-weight:400;font-style:italic}
 #resource-hud.rh-collapsed ul,#resource-hud.rh-collapsed .rh-empty{display:none}
 `;
@@ -59,7 +61,26 @@ export function createResourceHUD(getVillage = playerSettlement, interval = 500)
   empty.className = "rh-empty";
   empty.textContent = "No goods in store yet";
   root.append(toggle, list, empty);
-  document.body.append(root);
+  // Keep the name outside the scrollable list so the last row can show it.
+  const tooltip = document.createElement("div");
+  tooltip.id = "resource-name";
+  tooltip.hidden = true;
+  tooltip.setAttribute("aria-hidden", "true"); // Each row already announces its name and quantity.
+  document.body.append(root, tooltip);
+
+  function showName(li, item) {
+    const rect = li.getBoundingClientRect();
+    tooltip.textContent = item;
+    tooltip.hidden = false;
+    const left = rect.left + (rect.width - tooltip.offsetWidth) / 2;
+    tooltip.style.left = Math.max(4, Math.min(left, innerWidth - tooltip.offsetWidth - 4)) + "px";
+    tooltip.style.top = (rect.bottom + tooltip.offsetHeight + 6 <= innerHeight
+      ? rect.bottom + 6 : rect.top - tooltip.offsetHeight - 6) + "px";
+  }
+  const hideName = () => { tooltip.hidden = true; };
+  list.addEventListener("scroll", hideName);
+  window.addEventListener("resize", hideName);
+  toggle.addEventListener("click", hideName);
 
   const header = document.querySelector("header");
   const measure = () => header && document.documentElement.style.setProperty("--header-height", header.offsetHeight + "px");
@@ -79,6 +100,10 @@ export function createResourceHUD(getVillage = playerSettlement, interval = 500)
     if (entry) return entry;
     const li = document.createElement("li");
     li.tabIndex = 0;
+    li.addEventListener("pointerenter", () => showName(li, item));
+    li.addEventListener("pointerleave", hideName);
+    li.addEventListener("focus", () => showName(li, item));
+    li.addEventListener("blur", hideName);
     const canvas = document.createElement("canvas"), source = thumbnail(item);
     canvas.width = source.width; canvas.height = source.height;
     canvas.getContext("2d").drawImage(source, 0, 0);
@@ -95,7 +120,7 @@ export function createResourceHUD(getVillage = playerSettlement, interval = 500)
     update() {
       const village = getVillage();
       root.hidden = !village;
-      if (!village) return;
+      if (!village) return hideName();
       const stock = settlementStock(village);
       const key = [...stock].map(([k, n]) => k + ":" + n).join("|");
       if (key === last) return;
@@ -113,13 +138,15 @@ export function createResourceHUD(getVillage = playerSettlement, interval = 500)
           }
           entry.value = n;
           entry.count.textContent = n.toLocaleString();
-          entry.li.title = item + ": " + n;
           entry.li.setAttribute("aria-label", item + ", " + n);
         }
         shown.push(entry.li);
       }
       for (const [item, entry] of rows) if (!stock.has(item)) entry.value = -1;
-      list.replaceChildren(...shown);
+      if (shown.length !== list.children.length || shown.some((li,i) => li !== list.children[i])) {
+        hideName();
+        list.replaceChildren(...shown);
+      }
       empty.hidden = shown.length > 0;
       toggle.textContent = "Stores · " + total.toLocaleString();
       toggle.setAttribute("aria-label", "Settlement stores, " + total + " goods. " + (toggle.getAttribute("aria-expanded") === "true" ? "Hide" : "Show") + " list");

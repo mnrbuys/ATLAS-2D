@@ -99,6 +99,7 @@ export function createSettlementHud(){
         const table=document.createElement("table");
         for(const values of [["Goods","Stock","Reserved","In use"],...rows.map(r=>[r.item,r.stock,r.reserved,r.input])]){
           const row=table.insertRow();
+          if(table.rows.length>1)row.title=values[0];
           for(const value of values)row.append(node(table.rows.length===1?"th":"td",value));
         }
         content.push(table,node("small","Stock includes reserved goods. In use shows materials already delivered to workplaces."));
