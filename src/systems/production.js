@@ -1,5 +1,11 @@
 import {atTarget, stockTotal as total} from "./ResourceEconomy.js";
 
+// Fuel is interchangeable: any recipe that burns firewood can burn charcoal
+// instead. Firewood goes on the fire first; charcoal only when there is none.
+export const FUEL_SUBSTITUTES = Object.freeze({Firewood: Object.freeze(["Charcoal"])});
+export const alternatives = item => [item, ...(FUEL_SUBSTITUTES[item] ?? [])];
+const held = (item, input, sources) => sources.reduce((sum, b) => sum + (b.inventory.output[item] ?? 0), input[item] ?? 0);
+
 // Move a whole set of missing ingredients or nothing. The caller supplies
 // only completed buildings belonging to the same settlement.
 export function takeProductionInputs(sources, missing) {
@@ -27,6 +33,20 @@ export function batchInputs(recipe,input,sources=[]){
   return choice ? [choice] : null;
 }
 
+// Concrete ingredients for the next batch of a fixed recipe. A fuel input
+// takes whichever fuel is already delivered, then whichever the settlement
+// holds, firewood first. Otherwise it keeps the named item so the caller
+// finds it missing.
+export function resolveInputs(recipe, input, sources = []) {
+  return Object.entries(recipe.inputs).map(([item, amount]) => {
+    const options = alternatives(item);
+    if (options.length === 1) return [item, amount];
+    const pick = options.find(o => (input[o] ?? 0) >= amount) ??
+      options.find(o => held(o, input, sources) >= amount) ?? item;
+    return [pick, amount];
+  });
+}
+
 // Nothing is conjured. Every ingredient must already sit in the input
 // buffer (carried in by the building's workers, see Haulage.js) or, when no
 // path network exists yet, be drawn from real stock in `sources`.
@@ -35,11 +55,10 @@ export function advanceProduction(building, recipe, capacity, days, sources = []
   if (building.productionPaused || building.construction || building.npcTown || !(workRate > 0) || !(days > 0)) return;
   const {input, output} = inventory;
   const outputs = Object.entries(recipe.outputs);
-  const required = recipe.anyInput ? null : Object.entries(recipe.inputs);
   const batchSize = total(recipe.outputs);
   let work = days * workRate;
   while (work > 0 && total(output) + batchSize <= capacity && !atTarget(recipe,room)) {
-    const inputs=required ?? batchInputs(recipe,input,sources);
+    const inputs = recipe.anyInput ? batchInputs(recipe,input,sources) : resolveInputs(recipe,input,sources);
     if(!inputs)break;
     const missing = inputs.map(([item, amount]) => [item, Math.max(0, amount - (input[item] ?? 0))]).filter(([, amount]) => amount > 0);
     if (total(input) + missing.reduce((sum, [, amount]) => sum + amount, 0) > capacity) break;

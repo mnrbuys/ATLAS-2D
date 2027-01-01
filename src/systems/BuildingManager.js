@@ -10,7 +10,7 @@ import { STALL_CANOPIES, randomStallAppearance } from "../world/market-stall.js"
 import { fieldCells, fieldContains, fieldOverlapsRect, fieldsOverlap } from "./field-shape.js";
 import { DEPTH, QUAY, assessJetty, assessQuay, harbourLayout, isHarbourStructure } from "./harbour.js";
 import { isHarbourWarehouse, stockRoom } from "./ResourceEconomy.js";
-import { advanceProduction, batchInputs } from "./production.js";
+import { advanceProduction, alternatives, batchInputs } from "./production.js";
 import { supplyWorkshops, wanted } from "./Haulage.js";
 import { storageStatus } from "./storage-status.js";
 
@@ -133,7 +133,6 @@ const siteSeed=({u0,v0})=>Math.imul(Math.round(u0/PLACEMENT_CELL_SIZE),73856093)
 const ROCK=new Set([Biome.MOUNTAIN,Biome.CRAG,Biome.LIMESTONE_PAVEMENT]);
 const intersects=(a,b)=>a.u0<b.u1&&a.u1>b.u0&&a.v0<b.v1&&a.v1>b.v0;
 const total=buffer=>Object.values(buffer).reduce((sum,value)=>sum+value,0);
-const hasInputs=(buffer,items)=>Object.entries(items).every(([name,count])=>(buffer[name]??0)>=count);
 // Placement-obstacle reasons that only mean "this cell is wet"; waterfront
 // works are meant to stand there, so those are not obstacles for them.
 const WATER_REASON=/water|river/i;
@@ -297,11 +296,16 @@ export function productionStatus(building, sources=[]){
       const available=batchInputs(recipe,input,sources);
       return available ? "Awaiting delivery of "+available[0][0] : "Waiting for "+Object.keys(recipe.inputs).join(" or ");
     }
-  }else if(!hasInputs(input,recipe.inputs)){
-    const lacking=Object.entries(recipe.inputs).filter(([item,amount])=>(input[item]??0)<amount).map(([item])=>item);
-    const none=lacking.filter(item=>(input[item]??0)+sources.reduce((sum,site)=>sum+(site.inventory.output[item]??0),0)<recipe.inputs[item]);
-    if(none.length)return building.type==="butcher"?"Waiting for carcasses from a barn":"Waiting for "+none.join(" and ")+" in a store or producer";
-    return "Awaiting delivery of "+lacking.join(" and ");
+  }else{
+    // Firewood can be replaced by charcoal, so name both when fuel is short.
+    const label=item=>alternatives(item).join(" or ");
+    const enough=(item,amount,list=[])=>alternatives(item).some(o=>(input[o]??0)+list.reduce((sum,site)=>sum+(site.inventory.output[o]??0),0)>=amount);
+    const lacking=Object.keys(recipe.inputs).filter(item=>!enough(item,recipe.inputs[item]));
+    if(lacking.length){
+      const none=lacking.filter(item=>!enough(item,recipe.inputs[item],sources));
+      if(none.length)return building.type==="butcher"?"Waiting for carcasses from a barn":"Waiting for "+none.map(label).join(" and ")+" in a store or producer";
+      return "Awaiting delivery of "+lacking.map(label).join(" and ");
+    }
   }
   return "Working · "+Math.floor(building.progress/recipe.days*100)+"%";
 }
