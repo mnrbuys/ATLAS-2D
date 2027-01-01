@@ -291,3 +291,9 @@ body:not(.pre-founding) .directory-places{max-height:calc(100dvh - 275px)}
   .build-list .build-item{grid-template-columns:43px minmax(0,1fr);gap:3px 5px}
 }
 @media(max-width:375px){.build-list{grid-template-columns:1fr}}
+
+#building-overland {border-block:1px solid #a1845166;padding:0 0 5px;margin:7px 0}
+#building-overland label {display:flex;align-items:center;justify-content:space-between;margin:4px 0}
+#building-overland :is(select,input) {width:54%;min-width:0;box-sizing:border-box;padding:3px 5px;font:inherit;color:inherit;background:#fff6d9;border:1px solid #a18451;border-radius:3px}
+#building-journey {font-weight:bold;color:#535d39}
+#building-last-trade {font-style:italic}

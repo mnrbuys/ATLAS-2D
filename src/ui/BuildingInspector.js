@@ -1,3 +1,4 @@
+import { createOverlandTrade } from "./OverlandTrade.js";
 import { churches } from "../systems/Churches.js";
 import { houseMaterials, materialsText } from "../systems/Housing.js";
 import { createShippingPanel } from "./ShippingPanel.js";
@@ -55,6 +56,7 @@ export function createBuildingInspector(panel, manager, options = {}) {
     if (manager.setStallCanopy(selected, canopySelect.value)) update();
   });
   const population = manager.fieldManager.population;
+  const overland = createOverlandTrade(el, population?.trade, options.findMerchant);
   const shipping = createShippingPanel(el, manager, population);
   const sourceLabel=document.createElement("label");
   const source=document.createElement("select");
@@ -201,6 +203,8 @@ export function createBuildingInspector(panel, manager, options = {}) {
       el("terrain").textContent = productionStatus(selected);
       return shipping(selected);
     }
+    overland(selected);
+    if (selected.type === "trade-house") return;
     if (selected.type === "market-stall") {
       const canopy = Object.hasOwn(STALL_CANOPIES, selected.stallCanopy) ? selected.stallCanopy : DEFAULT_STALL_CANOPY;
       if (canopySelect.value !== canopy) canopySelect.value = canopy;
@@ -273,13 +277,14 @@ export function createBuildingInspector(panel, manager, options = {}) {
     el("construction").hidden = !building && !workshop;
     productionButton.hidden = true;
     const stall = !selected?.npcTown && !building && selected?.type === "market-stall";
+    el("overland").hidden = !stall && (building || !!selected?.npcTown || selected?.type!=="trade-house");
     el("canopy").hidden = !stall;
     el("shipping").hidden = !selected || !!selected.npcTown || building || !(isHarbourStructure(selected.type) || isHarbourWarehouse(selected));
     el("supply").hidden=true;
     sourceLabel.hidden=selected?.type!=="logging-camp";
     if (!sourceLabel.hidden) source.value=selected.plotsOnly?"plots":"nearest";
     plotButton.hidden=building || !!selected?.npcTown || !["forester","logging-camp"].includes(selected?.type);
-    el("production").hidden = !!BUILDINGS[selected?.type]?.churchTier || selected?.type==="forester" || isHarbourStructure(selected?.type) || !!selected?.npcTown || building || workshop || stall || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
+    el("production").hidden = !!BUILDINGS[selected?.type]?.churchTier || selected?.type==="forester" || isHarbourStructure(selected?.type) || !!selected?.npcTown || building || workshop || stall || selected?.type==="trade-house" || !!BUILDINGS[selected?.type]?.seats || (!!BUILDINGS[selected?.type]?.beds && !Object.keys(selected.inventory.output).length && !selected.garden);
     syncGardenButton();
     if (!selected) return;
     const {name, role, recipe, category} = BUILDINGS[selected.type];

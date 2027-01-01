@@ -5,6 +5,7 @@ import { mix } from "../math.js";
 import { BUILDINGS } from "../systems/BuildingManager.js";
 
 export function cartCargo(task) {
+  if(task?.merchantCart)return "crates";
   if(!task||task.slaughter||task.unloading||!task.action?.startsWith("Carrying"))return null;
   let load=(task.haul||task.feed||task.forestry)?task.load:task.field&&task.bin&&!task.row?Math.min(6,task.field.produce):0;
   const capacity=BUILDINGS[task.bin?.type]?.capacity;
@@ -19,7 +20,8 @@ export function cartCargo(task) {
 
 export function cartPose(task,reduced=false) {
   const cargo=cartCargo(task),path=task?.path,travel=task?.travel;
-  if(!cargo||!path||path.length<4||!Number.isFinite(travel)||travel<.65||travel>=path.length-1-.05)return null;
+  if(!cargo||!path||!Number.isFinite(travel)||travel>=path.length-1)return null;
+  if(!task.merchantCart&&(path.length<4||travel<.65||travel>=path.length-1-.05))return null;
   // Follow a short distance behind the worker along the actual route,
   // including bends and ramps, rather than cutting across corners.
   const i=Math.floor(travel),a=path[i],b=path[i+1];

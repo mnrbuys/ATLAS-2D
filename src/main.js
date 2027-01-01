@@ -17,6 +17,8 @@ import { createCalendarHUD } from "./ui/CalendarHUD.js";
 import { FieldManager, bindFieldTool } from "./systems/FieldManager.js";
 import { RoadManager } from "./systems/RoadManager.js";
 import { bindRoadTool } from "./ui/RoadTool.js";
+import { Trade } from "./systems/Trade.js";
+import { merchantRoads } from "./systems/MerchantRoads.js";
 import { Villagers } from "./systems/Villagers.js";
 import { foundTowns } from "./systems/village-sites.js";
 import { BuildingManager } from "./systems/BuildingManager.js";
@@ -77,6 +79,11 @@ async function start() {
   const renderer = await createMapRenderer(map, terrain, fields, buildings, roadManager, legacy);
   const towns = foundTowns(buildings,roadManager,renderer.roads,locations);
   const population = new Villagers(buildings, towns);
+  population.trade = new Trade({towns: population.npcTowns, path: merchantRoads(roadManager), pace: 12});
+  population.trade.addEventListener("traded", ({detail: {town,given,taken}}) => {
+    const list = stock => Object.entries(stock).map(([item,n])=>n+" "+item).join(", ");
+    if (Object.keys(taken).length) say(town+" · Sent "+list(given)+" · Received "+list(taken));
+  });
   // Everything above is rebuilt identically on every start; saves only
   // record the player's changes on top of it.
   const baseline = captureBaseline({buildings, fields, roadManager},world);
@@ -162,7 +169,13 @@ async function start() {
   });
   const inspector = createFieldInspector(document.getElementById("field-inspector"), fields,
     document.getElementById("field-signs"), fieldTool);
-  const buildingInspector = createBuildingInspector(document.getElementById("building-inspector"), buildings);
+  const buildingInspector = createBuildingInspector(document.getElementById("building-inspector"), buildings, {
+    findMerchant(position) {
+      camera.flyTo(...project(...position), Math.max(5,camera.zoom));
+      camera.snapToTarget();
+      needsRender = true;
+    }
+  });
   const roadTool = bindRoadTool(map, camera, roadManager, {
     focus: focusPlacement,
     onStart() {
@@ -364,9 +377,11 @@ async function start() {
     else schedule.advance(calendar, elapsed, running);
     const progressed = calendar.tick !== lastTick;
     if (progressed) {
+      const days = calendar.tick - (lastTick ?? calendar.tick);
       lastTick = calendar.tick;
       weather.update(lastTick, calendar.month);
       measure("Simulation: villagers", () => population.advance(lastTick));
+      if (days > 0) population.trade.update(population.villages.flatMap(v=>v.sites), lastTick, days);
       if (founding.running && calendar.month !== lastMonth) saveGame("autosave", "Autosave · " + hamletName());
       lastMonth = calendar.month;
       recipe = seasonalLayers(calendar);

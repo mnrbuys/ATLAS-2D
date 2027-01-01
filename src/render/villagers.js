@@ -151,7 +151,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     let depth=foliageDepth(sprite.x,sprite.y,village.sites);
     if(task?.spot?.front&&task.action)depth=Math.max(depth,(task.site.u1+task.site.v1)*100+.001);
     const taskPose=walkerAction(task);
-    if(!state.outdoors&&!state.blocked&&(!task||walkingAction(taskPose))){
+    if(!task?.merchant&&!state.outdoors&&!state.blocked&&(!task||walkingAction(taskPose))){
       const distance=task?task.travel:state.distance;
       const remaining=(task?task.path:state.path).length-1-distance;
       if(distance<1)crossApron(sprite,task?task.from:state.at,1-distance);
@@ -280,6 +280,27 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
     const i=Math.min(Math.floor(state.distance),path.length-1),x=path[i][0],tx=path[i+1]?.[0]??x;
     if(tx!==x)state.left=tx<x;
   }
+  // Use the same sprites, bridge offsets and depth ordering as local haulers.
+  const traders=new WeakMap();
+  function drawMerchant(m,camera,tick){
+    const position=project(...m.position);
+    if(!inWalkerBounds(...position,bounds))return;
+    let person=traders.get(m);
+    if(!person){
+      person={key:3,id:3,age:35,work:{type:"trade-house"},farmTask:{merchant:true,action:"Carrying"}};
+      traders.set(m,person);
+    }
+    const task=person.farmTask;
+    if(task.route!==m.path || !task.path){
+      task.route=m.path;
+      task.path=m.path?.map(point=>project(...point))??[position];
+    }
+    const i=Math.floor(m.travel), next=task.path[i+1]??position;
+    Object.assign(task,{position,travel:m.travel,left:next[0]<position[0],merchantCart:m.kind==="cart"});
+    visible.add(person);
+    move(person,{sites:[]},0,camera.zoom,camera.reducedMotion,tick);
+    figures.get(person).walker=person;
+  }
   function clear(){for(const state of figures.values())discard(state);figures.clear();visible.clear();pending=false;painted=false;textures.trim();carts.trim();memory.trim();lastTick=null;}
   function update(population,camera,tick,moved){
     if(camera.zoom<=DETAIL_THRESHOLD){if(!figures.size)return false;clear();return true;}
@@ -318,6 +339,7 @@ export function createVillagerRenderer(pixi,layer,findPath,walkerDepth,memory=ne
         if(existing)existing.deferred=0;
       }
     }
+    for(const m of population.trade?.merchants??[])drawMerchant(m,camera,tick);
     revision=findPath.revision;
     let changed=painted||(!onlyPlanning&&previouslyPainted);
     if(onlyPlanning)painted||=previouslyPainted;

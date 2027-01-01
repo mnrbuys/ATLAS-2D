@@ -8,6 +8,7 @@ import { travel } from "./Footpaths.js";
 // so an interrupted or saved trip never loses or duplicates goods.
 // Recipe buildings fetch their recipe inputs; service buildings such as the
 // tavern fetch the goods they keep on hand (`stocks`).
+const isMarket = site => site.type === "trade-house" || site.type === "market-stall";
 export const LOAD = 6;
 const BUFFER_BATCHES = 2;
 
@@ -15,7 +16,7 @@ const BUFFER_BATCHES = 2;
 export function canSupply(site, item, defs) {
   const def = defs[site.type];
   if (!def || site.construction || site.npcTown || !site.inventory?.output) return false;
-  return def.role === "Storage" || def.role === "Logistics" || Object.hasOwn(def.recipe?.outputs ?? {}, item);
+  return isMarket(site) || def.role === "Storage" || def.role === "Logistics" || Object.hasOwn(def.recipe?.outputs ?? {}, item);
 }
 
 export const wanted = def => def?.recipe?.inputs ?? def?.stocks ?? null;
@@ -112,8 +113,12 @@ function collectForStore(worker, site, sites, defs, capacity, inFlight, path, le
   if (room < 1) return false;
   const candidates = new Map();
   for (const source of sites) {
-    if (source === site || isStore(source)) continue;
-    for (const item of collectableGoods(defs[source.type])) {
+    if (source === site || (isMarket(site) ? isMarket(source) : isStore(source))) continue;
+    const items = isStore(source) || isMarket(source) ? Object.keys(source.inventory.output) : collectableGoods(defs[source.type]);
+    for (const item of items) {
+      // Storekeepers may collect imports and discontinued exports.
+      if (isMarket(source) && source.trade?.orders?.[item]?.mode === "sell") continue;
+      if (isMarket(site) && site.trade?.orders?.[item]?.mode !== "sell") continue;
       if (site.collectItem && site.collectItem !== item) continue;
       const stock = ledger.free(source, item);
       if (stock < 1) continue;
@@ -149,7 +154,7 @@ export function supplyWorkshops(population, path, start, end, defs) {
     const ledger = reservations(), room = stockRoom(village);
     const plans = [];
     for (const site of sites) {
-      const def = defs[site.type], inputs = wanted(def), storage = isStore(site);
+      const def = defs[site.type], inputs = wanted(def), storage = isStore(site) || isMarket(site);
       if (!(def?.capacity > 0) || (!storage && (!inputs || !Object.keys(inputs).length))) continue;
       const workers = village.workers(site);
       if (!workers.length) continue;
@@ -157,7 +162,8 @@ export function supplyWorkshops(population, path, start, end, defs) {
       for (const worker of workers) {
         const task = worker.farmTask;
         if (!task?.haul) continue;
-        if (task.site !== site || !present.has(task.source) || site.productionPaused) {
+        if (task.site !== site || !present.has(task.source) || site.productionPaused ||
+            (isMarket(site) && site.trade?.orders?.[task.item]?.mode !== "sell")) {
           task.cancel();
           continue;
         }

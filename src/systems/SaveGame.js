@@ -81,6 +81,9 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
   }
   const index = new Map(own.map((b, i) => [b, i]));
   const ref = b => b && index.has(b) ? index.get(b) : null;
+  const trade = clone(population.trade?.serialize(ref));
+  // Building IDs can change after a demolition and reload.
+  if (trade) for (const entry of trade.log) entry.post=ref(own.find(b=>b.id===entry.post));
   return {
     version: SAVE_VERSION, world: baseline.world ?? CURRENT_WORLD,
     wildTimber: fields.wildTimber?.save(),
@@ -104,7 +107,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
       ...((b.upgrade || (b.construction && (BUILDINGS[b.type].housingTier>=2 || BUILDINGS[b.type].churchTier>=2))) && {materialsPaid:!(b.upgrade??b.construction).materials}),
       completion: b.completion, required: b.construction?.required ?? null,
       ...(Number.isFinite(b.builtAt)?{builtAt:b.builtAt}:{}),
-      inventory: inventories.get(b), progress: b.progress, activeDays: b.activeDays,
+      trade: clone(b.trade), inventory: inventories.get(b), progress: b.progress, activeDays: b.activeDays,
       supplyPriority: b.supplyPriority,
       collectItem: b.collectItem,
       productionPaused: b.productionPaused === true,
@@ -120,6 +123,7 @@ export function serializeGame({calendar, buildings, fields, roadManager, populat
       stage: f.pass?.from ?? f.stage,
       sowAt: finite(f.sowAt), ripeAt: finite(f.ripeAt), plowAt: finite(f.plowAt),
     })),
+    trade,
     villages: population.villages.map(v => saveVillage(v, ref)),
   };
 }
@@ -194,7 +198,7 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
     if (s.upgrading && buildings.startUpgrade(site)) site.completion=s.completion;
     if (s.materialsPaid && (site.upgrade || site.construction)) (site.upgrade??site.construction).materials=null;
     if (Number.isFinite(s.builtAt) && s.builtAt>=0 && s.builtAt<=calendar.tick && !pending) site.builtAt=s.builtAt;
-    Object.assign(site, {inventory: clone(s.inventory) ?? {input:{}, output:{}}, progress: s.progress, activeDays: s.activeDays,
+    Object.assign(site, {trade: clone(s.trade), inventory: clone(s.inventory) ?? {input:{}, output:{}}, progress: s.progress, activeDays: s.activeDays,
       productionPaused: s.productionPaused === true});
     // Camps saved before wild logging keep their previous plot-only policy.
     if (site.type==="logging-camp") site.plotsOnly=s.plotsOnly??true;
@@ -210,6 +214,9 @@ export function applyGame(save, {calendar, buildings, fields, roadManager, popul
   population.villages.length = 0;
   for (const data of save.villages) population.villages.push(restoreVillage(data, sites));
 
+  const trade=clone(save.trade);
+  if (trade) for (const entry of trade.log) entry.post=sites[entry.post]?.id ?? null;
+  population.trade?.restore(trade, i=>sites[i]);
   fields.starterHerds = [...(save.starterHerds ?? [])];
   for (const plot of save.fields) {
     const house = plot.house !== null && plot.house !== undefined ? sites[plot.house] ?? null : null;

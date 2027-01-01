@@ -233,6 +233,20 @@
     <label for="building-canopy-style">Canopy style</label>
     <select id="building-canopy-style"></select>
   </div>
+  <section id="building-overland" hidden>
+    <h3>Overland trade</h3>
+    <label>Partner <select id="building-partner"></select></label>
+    <div id="building-orders">
+      <label>Sell <select id="building-export"></select></label>
+      <label>Keep in reserve <input type="number" id="building-reserve" min="0" step="1"></label>
+      <label>Buy <select id="building-import"></select></label>
+      <p id="building-barter"></p>
+    </div>
+    <p id="building-journey"></p>
+    <button type="button" id="building-find-merchant" hidden>Find merchant</button>
+    <p id="building-market-stock"></p>
+    <p id="building-last-trade"></p>
+  </section>
   <section id="building-shipping" hidden>
     <h3>Charter a trading boat</h3>
     <p id="building-fleet"></p>

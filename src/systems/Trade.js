@@ -14,6 +14,8 @@
 //     re-route when roads change, as haulers do.
 
 export const TRADE_POSTS = Object.freeze({
+  "market-stall": {name: "Market Stall", capacity: 20, merchants: ["packhorse"]},
+  "trade-house": {name: "Market Hall", capacity: 60, merchants: ["cart"]},
   "trading-post": {name: "Trading Post", capacity: 24, merchants: ["packhorse"]},
   "market-hall": {name: "Market Hall", capacity: 120, merchants: ["packhorse", "cart"]},
 });
@@ -30,7 +32,7 @@ export const VALUES = Object.freeze({
   "ale": 2, "wool": 2, "cloth": 4, "clothes": 6, "carcasses": 4, "game": 3, "charcoal": 2, "stone": 1.5,
   "clay": 1, "hides": 3, "tools": 6,
 });
-export const valueOf = (item, values = VALUES) => values[item] ?? 1;
+export const valueOf = (item, values = VALUES) => values[item] ?? values[item.toLowerCase()] ?? 1;
 
 // Days between visits: frequent in the trading season, rare in winter.
 export function visitInterval(dayOfYear) {
@@ -52,11 +54,21 @@ export function townMarket(town) {
     if (w && w !== p) wants[w] = (wants[w] ?? 0) + 8;
   }
   for (const item of Object.keys(wants)) if (stock[item]) delete wants[item];
-  return {name: town.name, stock, wants, base: {...stock}};
+  // Generated towns use the same title-cased goods as production and hauling.
+  if (town.npc) {
+    for (const list of [stock,wants]) for (const item of Object.keys(list)) {
+      list[item.replace(/\b[a-z]/g, c=>c.toUpperCase())] = list[item];
+      delete list[item];
+    }
+  }
+  return {name: town.name, stock, wants, base: {...stock}, demand: {...wants}};
 }
 
 // Towns slowly regrow what they produce and develop fresh demand.
 export function replenish(market, days) {
+  for (const [item, cap] of Object.entries(market.demand ?? {})) {
+    market.wants[item] = Math.min(cap, (market.wants[item] ?? 0) + cap * days / 60);
+  }
   for (const [item, base] of Object.entries(market.base)) {
     market.stock[item] = Math.min(base, (market.stock[item] ?? 0) + base * days / 60);
   }
@@ -77,6 +89,17 @@ export function barter(market, postStock, orders, cargo, roomAtPost, values = VA
       const have = floor(market.stock[item] ?? 0);
       if (have) demand.push({item, n: have});
     }
+  }
+  // A player order pairs one export and one import. Find the largest exact
+  // exchange that fits after releasing the outgoing stock, even at a full post.
+  if (offer.length===1 && demand.length===1) {
+    const [sell]=offer, [buy]=demand;
+    for(let n=Math.min(sell.n,cargo);n>0;n--){
+      const value=n*valueOf(sell.item,values), quantity=value/valueOf(buy.item,values);
+      if(Number.isInteger(quantity) && quantity<=Math.min(buy.n,cargo,roomAtPost+n))
+        return {give:{[sell.item]:n},take:{[buy.item]:quantity},value};
+    }
+    return null;
   }
   // Higher-value goods first so a small load carries the most worth.
   const byValue = (a, b) => valueOf(b.item, values) - valueOf(a.item, values);
@@ -133,7 +156,7 @@ function advance(trip, days, speedAt) {
   while (days > 0 && trip.travel < trip.path.length - 1) {
     const a = trip.path[Math.floor(trip.travel)], b = trip.path[Math.floor(trip.travel) + 1];
     const leg = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-6;
-    const rate = trip.speed * (speedAt?.(...a) ?? 1) / leg;
+    const rate = trip.speed * (trip.path.speeds?.[Math.floor(trip.travel)] ?? speedAt?.(...a) ?? 1) / leg;
     const frac = trip.travel % 1, step = Math.min(1 - frac, days * rate);
     trip.travel = Math.floor(trip.travel) + frac + step;
     if (step >= 1 - frac - 1e-9) trip.travel = Math.round(trip.travel);
@@ -147,9 +170,9 @@ function advance(trip, days, speedAt) {
 export class Trade extends EventTarget {
   // path(from, to) -> [[x,y],...] along roads (empty when unreachable);
   // path.revision changes when roads change; speedAt(x,y) -> road speed.
-  constructor({towns = [], path, speedAt} = {}) {
+  constructor({towns = [], path, speedAt, pace = 1} = {}) {
     super();
-    this.path = path; this.speedAt = speedAt;
+    this.pace = pace; this.path = path; this.speedAt = speedAt;
     this.markets = new Map(towns.map(t => [t.name, townMarket(t)]));
     this.towns = new Map(towns.map(t => [t.name, t]));
     this.merchants = [];
@@ -158,31 +181,29 @@ export class Trade extends EventTarget {
   }
 
   posts(sites) {
-    return sites.filter(s => TRADE_POSTS[s.type] && !s.construction);
+    return sites.filter(s => TRADE_POSTS[s.type] && !s.npcTown && !s.construction);
   }
 
-  // Covered carts only come once a market hall stands.
-  merchantFor(posts) {
-    return posts.some(p => p.type === "market-hall") ? "cart" : "packhorse";
-  }
-
-  update(sites, day, days, dayOfYear = day % 365) {
-    for (const m of this.markets.values()) replenish(m, days);
-    const posts = this.posts(sites);
-    // Despatch: each town sends one merchant at a time to the best post it can reach.
+  update(sites, day, days, dayOfYear = day % 360) {
+    const posts = this.posts(sites).filter(p=>p.trade?.orders && !p.productionPaused &&
+      Object.values(p.trade.orders).some(o=>o.mode==="sell") &&
+      Object.values(p.trade.orders).some(o=>o.mode==="buy"));
+    for (const m of this.markets.values()) {
+      if (m.depleted) replenish(m, days);
+    }
+    if (!posts.length && !this.merchants.length) return;
+    posts.sort((a,b)=>TRADE_POSTS[b.type].capacity-TRADE_POSTS[a.type].capacity);
     for (const [name, town] of this.towns) {
-      if (!posts.length || this.merchants.some(m => m.town === name)) continue;
-      if ((this.nextVisit.get(name) ?? 0) > day) continue;
-      this.nextVisit.set(name, day + visitInterval(dayOfYear));
-      const kind = this.merchantFor(posts);
-      const ranked = [...posts].sort((a, b) => TRADE_POSTS[b.type].capacity - TRADE_POSTS[a.type].capacity);
-      for (const post of ranked) {
-        if (!(post.trade?.orders) || !Object.values(post.trade.orders).some(o => o.mode !== "hold")) continue;
-        const route = this.path([town.u, town.v], post);
-        if (!route?.length) continue;
+      if ((this.nextVisit.get(name) ?? 0) > day || this.merchants.some(m=>m.town===name)) continue;
+      for (const post of posts) {
+        if (post.trade.town && post.trade.town !== name) continue;
+        const kind = TRADE_POSTS[post.type].merchants.at(-1);
         const spec = MERCHANTS[kind];
+        const route = this.route(town,post);
+        if (!route?.length) continue;
+        this.nextVisit.set(name, day + visitInterval(dayOfYear));
         this.merchants.push({town: name, kind, post, stage: "outbound", path: route, travel: 0,
-          position: route[0], speed: spec.speed, revision: this.path.revision, cargo: {}});
+          position: route[0], speed: spec.speed * this.pace, revision: this.path.revision, cargo: {}});
         this.dispatchEvent(new CustomEvent("merchant", {detail: {town: name, kind, post}}));
         break;
       }
@@ -190,12 +211,29 @@ export class Trade extends EventTarget {
     for (const m of [...this.merchants]) this.#step(m, sites, day, days);
   }
 
+  #routes = new WeakMap();
+  route(town,post) {
+    const cached=this.#routes.get(post);
+    if(cached?.town===town && cached.revision===this.path.revision)return cached.path;
+    const path=this.path([town.u,town.v],post);
+    this.#routes.set(post,{town,revision:this.path.revision,path});
+    return path;
+  }
+
   #step(m, sites, day, days) {
-    if (!sites.includes(m.post) && m.stage === "outbound") return this.#turnBack(m);
+    if (m.stage === "outbound") {
+      const order=m.post.trade;
+      if (!sites.includes(m.post) || !order?.orders || m.post.productionPaused ||
+          (order.town && order.town!==m.town)) return this.#turnBack(m);
+    }
     if (m.revision !== this.path.revision) {
       const to = m.stage === "outbound" ? m.post : [this.towns.get(m.town).u, this.towns.get(m.town).v];
       const route = this.path(m.position, to);
-      if (!route?.length) { if (m.stage === "outbound") return this.#turnBack(m); return; }
+      if (!route?.length) {
+        if (m.stage === "outbound") return this.#turnBack(m);
+        this.merchants.splice(this.merchants.indexOf(m),1);
+        return;
+      }
       Object.assign(m, {path: route, travel: 0, revision: this.path.revision});
     }
     if (!advance(m, days, this.speedAt)) return;
@@ -205,6 +243,7 @@ export class Trade extends EventTarget {
       const room = spec.capacity - Object.values(stock).reduce((a, b) => a + b, 0);
       const deal = barter(market, stock, post.trade.orders, MERCHANTS[m.kind].cargo, room);
       const done = deal ? settle(deal, market, stock, spec.capacity) : {given: {}, taken: {}};
+      if (deal) market.depleted = true;
       m.cargo = done.given;
       const entry = {day, town: m.town, kind: m.kind, post: post.id, ...done};
       this.log.push(entry); this.log = this.log.slice(-30);
@@ -222,21 +261,23 @@ export class Trade extends EventTarget {
     Object.assign(m, {stage: "returning", path: route, travel: 0, revision: this.path.revision});
   }
 
-  serialize(idOf = s => s.id) {
+  serialize(idOf = s => s?.id) {
     return {
       markets: [...this.markets].map(([name, m]) => [name, m]),
       nextVisit: [...this.nextVisit],
-      merchants: this.merchants.map(m => ({...m, post: idOf(m.post)})),
+      merchants: this.merchants.map(({path, ...m}) => ({...m, post: idOf(m.post)})),
       log: this.log,
     };
   }
 
   restore(data, siteById) {
-    if (!data) return;
+    this.markets = new Map([...this.towns].map(([name,t])=>[name,townMarket(t)]));
+    this.#routes = new WeakMap();
+    data ??= {};
     for (const [name, m] of data.markets ?? []) if (this.markets.has(name)) this.markets.set(name, m);
     this.nextVisit = new Map(data.nextVisit ?? []);
     this.log = data.log ?? [];
     this.merchants = (data.merchants ?? []).map(m => ({...m, post: siteById(m.post), revision: -1}))
-      .filter(m => m.post || m.stage === "returning");
+      .filter(m => this.towns.has(m.town) && (m.post || m.stage === "returning"));
   }
 }
