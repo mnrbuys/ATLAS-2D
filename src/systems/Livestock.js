@@ -143,6 +143,27 @@ export function tendPastures(plots,population,start,tick) {
     start=end;
     rotate(end);
   }
+  restockPastures(plots,population,tick);
+}
+
+// When a settlement has lost every animal of a kind, a drover brings in a
+// fresh mature breeding pair after a month. One pasture per kind is served,
+// and any surviving animal of that kind elsewhere in the settlement cancels it.
+export const RESTOCK_DAYS = DAYS_PER_MONTH;
+export function restockPastures(plots,population,tick) {
+  const served=[];
+  const keeps=(home,type)=>plots.some(f=>!f.npcTown && f.pastureType===type
+    && f.herd?.length && settlement(f,population)===home);
+  for (const field of plots) {
+    if (field.npcTown || !livestockOf(field) || field.herd?.length) { delete field.restockAt; continue; }
+    const home=settlement(field,population), type=field.pastureType;
+    if (keeps(home,type) || served.some(s=>s.home===home && s.type===type)) { delete field.restockAt; continue; }
+    served.push({home,type});
+    field.restockAt ??= tick+RESTOCK_DAYS;
+    if (tick+1e-9<field.restockAt) continue;
+    delete field.restockAt;
+    stockPasture(field,tick);
+  }
 }
 
 // Share scarce feed equally. A day's half ration costs half a day of
@@ -224,6 +245,9 @@ export function herdSummary(field, tick) {
   if (field.pastureType==="cow-pasture" && total && field.milkStatus) info.push(field.milkStatus);
   if (expecting) info.push(plural(expecting,kind.young,kind.youngs) + " expected.");
   if (total && field.hungry) info.push("Feed shortage. Breeding paused.");
+  else if (!total && Number.isFinite(field.restockAt))
+    info.push("No "+kind.many+" left in the settlement. A drover will bring a breeding pair in "
+      +plural(Math.max(1,Math.ceil(field.restockAt-tick)),"day","days")+".");
   else if (!total) info.push("Transfer animals here from another pasture.");
   else if (adults < 2) info.push("Breeding needs two mature animals.");
   const worst=field.herd.reduce((n,a)=>Math.max(n,a.hunger??0),0);

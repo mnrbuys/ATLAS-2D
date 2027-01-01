@@ -40,9 +40,11 @@ export function captureBaseline({buildings, fields, roadManager}, world = CURREN
 const PERSON_FIELDS = ["id","key","gender","age","name","surname","family","status","tier","birthday",
   "lifespan","education","hunger","morale","service","lastPractice","coldDays","entertainment"];
 // Gardens also keep their care, part-grown produce and running harvest count.
-// Pastures keep their herd (birth days) and the due days of expected young.
+// Pastures keep their herd (birth days), the due days of expected young and
+// the day a drover delivers a replacement pair to a settlement with none left.
 const FIELD_STATE = ["name","trees","crop","fertility","autoFallow","produce","product","delivered","plowRequested",
-  "stock","care","harvested","herd","pregnancies","grass","hay","supplementFeed","autoRotate","allowSlaughter","starved","hungry","lastDelivery"];
+  "stock","care","harvested","herd","pregnancies","grass","hay","supplementFeed","autoRotate","allowSlaughter","starved","hungry","lastDelivery",
+  "restockAt"];
 
 function saveVillage(village, ref) {
   const id = p => p?.id ?? null;
