@@ -1,3 +1,4 @@
+import { DETAIL_THRESHOLD, TERRAIN_FADE_END } from "../config.js";
 import { clamp } from "../math.js";
 
 function indexPaths(paths) {
@@ -11,13 +12,56 @@ function indexPaths(paths) {
   });
 }
 
-export function makeRealmBorders(map, borders) {
+// Keep the surviving sections of an inter-town road even when a demolition
+// removes its through route from the directory. Local streets have no town IDs.
+export function mainRoadOverlay(roadManager) {
+  const towns = new Map();
+  const paths = new Map();
+  for (const section of roadManager.sections) {
+    const {road, points, minX, minY, maxX, maxY} = section;
+    if (!road.from || !road.to) continue;
+    towns.set(road.from, road.points[0]);
+    towns.set(road.to, road.points.at(-1));
+    paths.set(section, {points, bounds: [minX, minY, maxX, maxY]});
+  }
+  roadManager.addEventListener("roaddemolished", ({detail}) => paths.delete(detail));
+
+  return (ink, camera, trace) => {
+    if (camera.zoom > DETAIL_THRESHOLD) return;
+    const width = clamp(1.1 + Math.log2(camera.zoom / .008) * .27, .85, 2.6);
+    trace(paths.values());
+    ink.strokeStyle = "#60371e";
+    ink.lineWidth = width + 1.4;
+    ink.stroke();
+    ink.strokeStyle = "#ffda87";
+    ink.lineWidth = width;
+    ink.stroke();
+
+    // Countryside has its own town banners. Mark the junctions on the atlas.
+    if (camera.zoom >= TERRAIN_FADE_END) return;
+    const radius = width + 1.25;
+    ink.beginPath();
+    for (const point of towns.values()) {
+      const [x, y] = camera.screenAt(...point);
+      ink.moveTo(x + radius, y);
+      ink.arc(x, y, radius, 0, 2 * Math.PI);
+    }
+    ink.fillStyle = "#ffedbc";
+    ink.fill();
+    ink.lineWidth = 1.35;
+    ink.strokeStyle = "#60371e";
+    ink.stroke();
+  };
+}
+
+export function makeRealmBorders(map, borders, roadManager) {
   const canvas = document.createElement("canvas");
   canvas.className = "realm-borders";
   canvas.setAttribute("aria-hidden", "true");
   map.appendChild(canvas);
   const ink = canvas.getContext("2d");
   const realmPaths = indexPaths(borders);
+  const drawMainRoads = mainRoadOverlay(roadManager);
   const highlightPaths = new WeakMap();
   let subregionPaths = [];
   function draw(camera, showSubregions, highlight) {
@@ -84,6 +128,7 @@ export function makeRealmBorders(map, borders) {
     ink.lineWidth = thickness;
     ink.strokeStyle = "#353535";
     ink.stroke();
+    drawMainRoads(ink, camera, trace);
   }
   return {draw, setSubregions: paths => { subregionPaths = indexPaths(paths); }};
 }

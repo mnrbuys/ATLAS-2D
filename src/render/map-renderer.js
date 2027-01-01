@@ -121,7 +121,7 @@ export async function createMapRenderer(map, terrain, fieldManager, buildingMana
 
   const matrix = new pixi.Matrix();
   const motion = makeAmbientMotion(map, chunks);
-  const borders = makeRealmBorders(map, realmBorders);
+  const borders = makeRealmBorders(map, realmBorders, roadManager);
   const atlasSeasons = new Map();
   let atlasOrder = "";
   function drawAtlasSeasons(recipe, allowPaint) {
